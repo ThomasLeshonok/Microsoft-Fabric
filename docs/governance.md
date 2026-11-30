@@ -79,7 +79,7 @@ any rule is dropped (`is_invalid` in `nb_silver_delta_tables`); then one row per
 
 | Notebook | Rules | Deduplication | Extra report fields |
 |---|---|---|---|
-| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `zero_distance_and_amount`, `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per month (`month`) |
+| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `unrealistic_speed` (flag `N` and over 2.5 miles per minute, a trip with distance and no duration included), `unrealistic_distance` (over 1000 miles), `zero_distance_and_amount`, `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per month (`month`) |
 | `nb_silver_taxi_zones` | `invalid_zone_rules`: `missing_location_id` | one row per `location_id` | `zones_without_boundary` |
 | `nb_silver_ecb_exchange_rates` | `invalid_rate_rules`: `missing_key`, `non_daily_frequency`, `missing_rate`, `non_positive_rate` | latest `ingested_at` per pair and day | `days_carried_forward` |
 | `nb_silver_worldbank_indicators` | `invalid_indicator_rules`: `missing_key`, `non_annual_period`, `missing_value`, `unknown_currency` | latest `ingested_at` per indicator, country and year | - |

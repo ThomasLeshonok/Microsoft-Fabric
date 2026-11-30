@@ -93,6 +93,8 @@ NON_NYC_LOCATION_IDS = (264, 265)
 FLEX_FARE_PAYMENT_TYPE = 0
 VOIDED_PAYMENT_TYPE = 6
 MAX_TRIP_DISTANCE_MILES = 100
+MAX_MILES_PER_MINUTE = 2.5
+UNREAL_TRIP_DISTANCE_MILES = 1000
 PARTITION_COLUMNS = ("pickup_year", "pickup_month")
 DROPPED_COLUMNS = ("store_and_fwd_flag",)
 OVERWRITE_MONTHS = "overwrite_months"
@@ -171,6 +173,10 @@ def _normalized_column(spec: ColumnSpec, source_names: dict) -> Column:
     return F.expr(f"try_cast(`{source}` AS {spec.data_type})").alias(spec.target)
 
 
+def trip_duration_minutes() -> Column:
+    return (F.unix_timestamp("dropoff_datetime") - F.unix_timestamp("pickup_datetime")) / 60
+
+
 def invalid_trip_rules(trip_file: TripFile) -> dict:
     pickup, dropoff = F.col("pickup_datetime"), F.col("dropoff_datetime")
     pickup_zone, dropoff_zone = F.col("pickup_location_id"), F.col("dropoff_location_id")
@@ -180,6 +186,8 @@ def invalid_trip_rules(trip_file: TripFile) -> dict:
         "no_nyc_zone": pickup_zone.isin(*NON_NYC_LOCATION_IDS) & dropoff_zone.isin(*NON_NYC_LOCATION_IDS),
         "unrealistic_flex_fare_distance": (F.col("payment_type") == FLEX_FARE_PAYMENT_TYPE) & (distance > MAX_TRIP_DISTANCE_MILES),
         "stationary_trip": (pickup == dropoff) & (pickup_zone == dropoff_zone) & (distance == 0) & (flag.isNull() | (flag == "N")),
+        "unrealistic_speed": (flag == "N") & (distance > MAX_MILES_PER_MINUTE * trip_duration_minutes()),
+        "unrealistic_distance": distance > UNREAL_TRIP_DISTANCE_MILES,
         "zero_distance_and_amount": (distance == 0) & (F.col("total_amount") == 0),
         "voided_payment": F.col("payment_type") == VOIDED_PAYMENT_TYPE,
         "pickup_outside_file_month": (F.year(pickup) != trip_file.year) | (F.month(pickup) != trip_file.month),
@@ -206,7 +214,6 @@ def drop_duplicate_trips(trips: DataFrame) -> DataFrame:
 
 def add_time_attributes(trips: DataFrame) -> DataFrame:
     pickup = F.col("pickup_datetime")
-    duration_seconds = F.unix_timestamp("dropoff_datetime") - F.unix_timestamp(pickup)
     return trips.withColumns(
         {
             "pickup_date": F.to_date(pickup),
@@ -215,7 +222,7 @@ def add_time_attributes(trips: DataFrame) -> DataFrame:
             "pickup_hour": F.hour(pickup).cast("tinyint"),
             "pickup_day_of_week": (F.weekday(pickup) + 1).cast("tinyint"),
             "is_weekend": F.weekday(pickup) >= 5,
-            "trip_duration_minutes": F.round(duration_seconds / 60, 2),
+            "trip_duration_minutes": F.round(trip_duration_minutes(), 2),
         }
     )
 

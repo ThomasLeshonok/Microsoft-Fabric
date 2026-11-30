@@ -7,6 +7,7 @@ from notebook_loader import load
 
 ALL_CELLS = slice(None)
 DEFINITION_CELLS = slice(1, -1)
+DAY_LATER = datetime(2024, 1, 16, 8, 0)
 JANUARY_2024_FILE = "abfss://ws@onelake.dfs.fabric.microsoft.com/lh_bronze.Lakehouse/Files/trips/nyctaxi_yellow/2024/01/yellow_tripdata_2024-01.parquet"
 RAW_2024_SCHEMA = (
     "VendorID int, tpep_pickup_datetime timestamp_ntz, tpep_dropoff_datetime timestamp_ntz, passenger_count bigint, "
@@ -148,6 +149,9 @@ def test_weekend_pickup_is_flagged(silver, spark):
             {"tpep_dropoff_datetime": datetime(2024, 1, 15, 8, 0), "DOLocationID": 161, "trip_distance": 0.0, "store_and_fwd_flag": None},
             id="stationary_trip_without_flag",
         ),
+        pytest.param({"trip_distance": 50.5}, id="unrealistic_speed"),
+        pytest.param({"tpep_dropoff_datetime": datetime(2024, 1, 15, 8, 0), "trip_distance": 450.0}, id="distance_without_duration"),
+        pytest.param({"trip_distance": 1000.5, "tpep_dropoff_datetime": DAY_LATER, "store_and_fwd_flag": "Y"}, id="unrealistic_distance"),
         pytest.param({"trip_distance": 0.0, **{name: 0.0 for name in AMOUNTS}}, id="zero_distance_and_amount"),
         pytest.param({"payment_type": 6}, id="voided_payment"),
         pytest.param(
@@ -173,8 +177,11 @@ def test_invalid_trips_are_dropped(silver, spark, overrides):
         pytest.param({"trip_distance": 0.0}, id="zero_distance_with_fare"),
         pytest.param({"PULocationID": 264}, id="only_pickup_zone_unknown"),
         pytest.param({"DOLocationID": 265}, id="only_dropoff_zone_outside_nyc"),
-        pytest.param({"payment_type": 0, "trip_distance": 100.0}, id="flex_fare_at_distance_limit"),
-        pytest.param({"payment_type": 1, "trip_distance": 1500.0}, id="long_distance_card_payment"),
+        pytest.param({"payment_type": 0, "trip_distance": 100.0, "tpep_dropoff_datetime": DAY_LATER}, id="flex_fare_at_distance_limit"),
+        pytest.param({"payment_type": 1, "trip_distance": 1000.0, "tpep_dropoff_datetime": DAY_LATER}, id="long_distance_card_payment"),
+        pytest.param({"trip_distance": 50.0}, id="speed_at_limit"),
+        pytest.param({"trip_distance": 50.5, "store_and_fwd_flag": "Y"}, id="fast_trip_stored_and_forwarded"),
+        pytest.param({"trip_distance": 50.5, "store_and_fwd_flag": None}, id="fast_trip_without_flag"),
         pytest.param(
             {"tpep_dropoff_datetime": datetime(2024, 1, 15, 8, 0), "DOLocationID": 161, "trip_distance": 0.0, "store_and_fwd_flag": "Y"},
             id="stationary_trip_stored_and_forwarded",

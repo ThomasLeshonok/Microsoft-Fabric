@@ -3,7 +3,7 @@
   "metadata": {
     "type": "Warehouse",
     "displayName": "wh_gold",
-    "description": "Gold layer star schema loaded by nb_gold_star_schema: FactTaxiDaily, FactAirQualityDaily, FactTaxiHourly, FactAirQualityHourly, DimDate, DimZone, DimHour, DimTripEnd, DimFX, DimGDP.",
+    "description": "Gold layer star schema loaded by nb_gold_star_schema: FactTaxiDaily, FactAirQualityDaily, FactTaxiHourly, FactAirQualityHourly, DimDate, DimZone, DimHour, DimTripEnd, DimPollutant, DimFX, DimGDP.",
     "creationPayload": {
       "defaultCollation": "Latin1_General_100_BIN2_UTF8"
     }

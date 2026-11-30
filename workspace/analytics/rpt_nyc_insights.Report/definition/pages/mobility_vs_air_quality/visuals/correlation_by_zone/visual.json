@@ -38,13 +38,13 @@
                 "Column": {
                   "Expression": {
                     "SourceRef": {
-                      "Entity": "FactAirQualityHourly"
+                      "Entity": "DimPollutant"
                     }
                   },
                   "Property": "Pollutant"
                 }
               },
-              "queryRef": "FactAirQualityHourly.Pollutant",
+              "queryRef": "DimPollutant.Pollutant",
               "nativeQueryRef": "Pollutant"
             }
           ]

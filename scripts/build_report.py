@@ -16,6 +16,7 @@ TAXI_HOURLY = "FactTaxiHourly"
 AIR_HOURLY = "FactAirQualityHourly"
 HOUR = "DimHour"
 TRIP_END = "DimTripEnd"
+POLLUTANT = "DimPollutant"
 DATE = "DimDate"
 ZONE = "DimZone"
 FX = "DimFX"
@@ -231,7 +232,7 @@ CORRELATION = Page(
             (552, 408, 712, 296),
             {
                 "Rows": (column(ZONE, "Zone"),),
-                "Columns": (column(AIR_HOURLY, "Pollutant"),),
+                "Columns": (column(POLLUTANT, "Pollutant"),),
                 "Values": (measure(TAXI_HOURLY, "Trips vs Pollution Correlation"),),
             },
         ),
@@ -274,7 +275,7 @@ TIME_OF_DAY = Page(
             (858, 408, 406, 296),
             {
                 "Rows": (column(HOUR, "DayPart"),),
-                "Columns": (column(AIR_HOURLY, "Pollutant"),),
+                "Columns": (column(POLLUTANT, "Pollutant"),),
                 "Values": (measure(TAXI_HOURLY, "Trips vs Pollution Correlation"),),
             },
         ),

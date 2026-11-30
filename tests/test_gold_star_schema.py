@@ -23,6 +23,7 @@ HOURLY_READINGS_SCHEMA = (
     "sensor_id bigint, taxi_zone_id int, parameter_name string, parameter_units string, measured_date date, "
     "measured_hour int, value double"
 )
+SENSORS_SCHEMA = "sensor_id int, parameter_name string, parameter_units string, parameter_display_name string"
 INDICATORS_SCHEMA = "indicator_id string, country_iso3 string, country_name string, year int, value double"
 SILVER_HOURLY_READINGS_SCHEMA = f"{HOURLY_READINGS_SCHEMA}, measured_at_utc timestamp"
 SETTLED_BEFORE = datetime(2026, 11, 16, 10)
@@ -79,6 +80,7 @@ def gold_inputs(gold, spark, calendar, zones_frame, rates_frame):
         "SILVER_ZONES_TABLE": zones_frame,
         "SILVER_AIR_QUALITY_DAILY_TABLE": spark.createDataFrame([], READINGS_SCHEMA),
         "SILVER_AIR_QUALITY_HOURLY_TABLE": spark.createDataFrame([], SILVER_HOURLY_READINGS_SCHEMA),
+        "SILVER_AIR_QUALITY_SENSORS_TABLE": spark.createDataFrame([], SENSORS_SCHEMA),
         "SILVER_EXCHANGE_RATES_TABLE": rates_frame,
         "SILVER_INDICATORS_TABLE": spark.createDataFrame([], INDICATORS_SCHEMA),
     }
@@ -239,9 +241,43 @@ def test_fact_air_quality_daily_aggregates_covered_sensor_days_per_zone_and_poll
     fact = gold["build_fact_air_quality_daily"](readings, 75.0)
 
     assert rows(fact, "ZoneKey") == [
-        {"DateKey": 20261116, "ZoneKey": -1, "Pollutant": "no2", "Unit": "ppm", "SensorCount": 2, "AvgValue": pytest.approx(0.025), "MinValue": 0.01, "MaxValue": 0.05},
-        {"DateKey": 20261116, "ZoneKey": 161, "Pollutant": "pm25", "Unit": "µg/m³", "SensorCount": 2, "AvgValue": 10.0, "MinValue": 2.0, "MaxValue": 30.0},
+        {"DateKey": 20261116, "ZoneKey": -1, "PollutantKey": 6, "SensorCount": 2, "AvgValue": pytest.approx(0.025), "MinValue": 0.01, "MaxValue": 0.05},
+        {"DateKey": 20261116, "ZoneKey": 161, "PollutantKey": 2, "SensorCount": 2, "AvgValue": 10.0, "MinValue": 2.0, "MaxValue": 30.0},
     ]
+
+
+def test_dim_pollutant_keys_every_pollutant_with_its_unit_and_adds_unknown_member(gold, spark):
+    sensors = spark.createDataFrame(
+        [
+            (1, "pm25", "µg/m³", "PM 2.5"),
+            (2, "pm25", "µg/m³", "PM2.5"),
+            (3, "no2", "ppm", "NO₂ mass"),
+        ],
+        SENSORS_SCHEMA,
+    )
+
+    dim_pollutant = {row["Pollutant"]: row for row in rows(gold["build_dim_pollutant"](sensors), "PollutantKey")}
+
+    assert [row["PollutantKey"] for row in dim_pollutant.values()] == [-1, *range(1, 11)]
+    assert dim_pollutant["Unknown"] == {"PollutantKey": -1, "Pollutant": "Unknown", "DisplayName": "Unknown", "Unit": "Unknown"}
+    assert dim_pollutant["pm25"] == {"PollutantKey": 2, "Pollutant": "pm25", "DisplayName": "PM2.5", "Unit": "µg/m³"}
+    assert dim_pollutant["no2"] == {"PollutantKey": 6, "Pollutant": "no2", "DisplayName": "NO₂ mass", "Unit": "ppm"}
+    assert dim_pollutant["so2"] == {"PollutantKey": 10, "Pollutant": "so2", "DisplayName": None, "Unit": None}
+
+
+def test_pollutant_keys_cover_every_pollutant_silver_supports(gold):
+    silver = load(("nb_silver_delta_tables", slice(None)), ("nb_silver_air_quality", DEFINITION_CELLS))
+
+    assert list(gold["POLLUTANT_KEYS"]) == list(silver["SUPPORTED_UNITS"])
+    assert list(gold["POLLUTANT_KEYS"].values()) == list(range(1, len(gold["POLLUTANT_KEYS"]) + 1))
+
+
+def test_air_quality_fact_gives_a_pollutant_without_key_the_unknown_key(gold, spark):
+    readings = spark.createDataFrame([(1, 161, "bc", "µg/m³", MONDAY, 8, 1.0)], HOURLY_READINGS_SCHEMA)
+
+    [row] = rows(gold["build_fact_air_quality_hourly"](readings), "DateKey")
+
+    assert row["PollutantKey"] == -1
 
 
 def test_dim_hour_has_every_hour_with_its_day_part(gold, spark):
@@ -304,9 +340,9 @@ def test_fact_air_quality_hourly_aggregates_sensors_per_hour_zone_and_pollutant(
     fact = gold["build_fact_air_quality_hourly"](readings)
 
     assert rows(fact, "ZoneKey", "HourKey") == [
-        {"DateKey": 20261116, "HourKey": 8, "ZoneKey": -1, "Pollutant": "no2", "Unit": "ppm", "SensorCount": 1, "AvgValue": 0.02, "MaxValue": 0.02},
-        {"DateKey": 20261116, "HourKey": 8, "ZoneKey": 161, "Pollutant": "pm25", "Unit": "µg/m³", "SensorCount": 2, "AvgValue": 15.0, "MaxValue": 20.0},
-        {"DateKey": 20261116, "HourKey": 9, "ZoneKey": 161, "Pollutant": "pm25", "Unit": "µg/m³", "SensorCount": 1, "AvgValue": 5.0, "MaxValue": 5.0},
+        {"DateKey": 20261116, "HourKey": 8, "ZoneKey": -1, "PollutantKey": 6, "SensorCount": 1, "AvgValue": 0.02, "MaxValue": 0.02},
+        {"DateKey": 20261116, "HourKey": 8, "ZoneKey": 161, "PollutantKey": 2, "SensorCount": 2, "AvgValue": 15.0, "MaxValue": 20.0},
+        {"DateKey": 20261116, "HourKey": 9, "ZoneKey": 161, "PollutantKey": 2, "SensorCount": 1, "AvgValue": 5.0, "MaxValue": 5.0},
     ]
 
 
@@ -337,7 +373,7 @@ def test_dim_fx_keys_each_rate_by_day(gold, spark):
     ]
 
 
-def test_star_schema_has_the_ten_gold_tables(gold, spark):
+def test_star_schema_has_the_eleven_gold_tables(gold, spark):
     inputs = gold_inputs(gold, spark, (MONDAY, MONDAY), zones(spark), rates(spark))
 
     tables = gold["build_tables"](gold["GOLD_TABLES"], inputs)
@@ -351,6 +387,7 @@ def test_star_schema_has_the_ten_gold_tables(gold, spark):
         "FactAirQualityDaily",
         "DimHour",
         "DimTripEnd",
+        "DimPollutant",
         "FactTaxiHourly",
         "FactAirQualityHourly",
     ]
@@ -363,6 +400,7 @@ def test_star_schema_has_the_ten_gold_tables(gold, spark):
         "FactAirQualityDaily": 0,
         "DimHour": 24,
         "DimTripEnd": 2,
+        "DimPollutant": 11,
         "FactTaxiHourly": 0,
         "FactAirQualityHourly": 0,
     }

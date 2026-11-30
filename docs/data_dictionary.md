@@ -331,6 +331,7 @@ schema* in the [README](../README.md#gold-star-schema-wh_gold).
 | `DimDate` | calendar day, 2016-01-01 to 31 December of the current year | generated |
 | `DimHour` | hour of the day, 0 to 23 | generated |
 | `DimTripEnd` | trip end: Pickup or Dropoff | generated |
+| `DimPollutant` | OpenAQ pollutant, plus `PollutantKey = -1` Unknown | `POLLUTANT_KEYS`, `silver_air_quality_sensors` |
 | `DimZone` | TLC taxi zone, plus `ZoneKey = -1` Unknown | `silver_taxi_zones` |
 | `DimFX` | currency pair and day | `silver_ecb_exchange_rates` |
 | `DimGDP` | country and year, `NY.GDP.MKTP.CD` | `silver_worldbank_indicators` |
@@ -375,6 +376,17 @@ exactly one end is selected.
 |---|---|---|---|
 | `TripEndKey` | int | `1` Pickup, `2` Dropoff | `TRIP_ENDS` |
 | `TripEnd` | string | `Pickup` or `Dropoff` | `TRIP_ENDS` |
+
+### `DimPollutant`
+
+Silver allows one unit per pollutant (`SUPPORTED_UNITS`), so the unit is an attribute of the pollutant, not of a reading.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `PollutantKey` | int | fixed key, 1 to 10 in the order of the silver `SUPPORTED_UNITS`; `-1` = Unknown | `POLLUTANT_KEYS` |
+| `Pollutant` | string | OpenAQ pollutant code, `pm25`, `no2`, ... | `POLLUTANT_KEYS` |
+| `DisplayName` | string | display name, `PM2.5`; the highest spelling when sensors differ; empty without sensors | `parameter_display_name` |
+| `Unit` | string | unit, `µg/m³`, `ppm`, ...; empty without sensors | `parameter_units` |
 
 ### `DimZone`
 
@@ -447,8 +459,7 @@ Sensor days with `percent_complete >= min_percent_complete` (default 75) only.
 |---|---|---|---|
 | `DateKey` | int | day | `measured_date` |
 | `ZoneKey` | int | taxi zone, `-1` for a sensor in no zone | `taxi_zone_id` |
-| `Pollutant` | string | pollutant code | `parameter_name` |
-| `Unit` | string | unit | `parameter_units` |
+| `PollutantKey` | int | pollutant, `-1` for a code missing from `POLLUTANT_KEYS` | `parameter_name` through `POLLUTANT_KEYS` |
 | `SensorCount` | bigint | sensors reporting | distinct `sensor_id` |
 | `AvgValue` | double | mean of the sensors' daily means | `avg_value` |
 | `MinValue` | double | lowest sensor minimum | `min_value` |
@@ -463,8 +474,7 @@ Settled hours only: hours that started at least `air_quality_settle_hours` (defa
 | `DateKey` | int | day | `measured_date` |
 | `HourKey` | int | hour, NYC wall clock | `measured_hour` |
 | `ZoneKey` | int | taxi zone, `-1` for a sensor in no zone | `taxi_zone_id` |
-| `Pollutant` | string | pollutant code | `parameter_name` |
-| `Unit` | string | unit | `parameter_units` |
+| `PollutantKey` | int | pollutant, `-1` for a code missing from `POLLUTANT_KEYS` | `parameter_name` through `POLLUTANT_KEYS` |
 | `SensorCount` | bigint | sensors reporting | distinct `sensor_id` |
 | `AvgValue` | double | mean of the sensors' hourly values | `value` |
 | `MaxValue` | double | highest hourly value | `value` |

@@ -142,7 +142,7 @@ Every new item needs a `.platform` with a new random `logicalId` (UUID4), for ex
   }
   ```
 
-  `append_rule = None` makes a table rebuild only, like `DimZone`, `DimHour` and `DimTripEnd`.
+  `append_rule = None` makes a table rebuild only, like `DimZone`, `DimHour`, `DimTripEnd` and `DimPollutant`.
 - [ ] **Conformed keys**, so the new table slices with the others: `DateKey` (`yyyyMMdd` int, `date_key`), `ZoneKey`
   (TLC `LocationID`, `-1` = unknown, `UNKNOWN_ZONE_KEY`), `HourKey` (0 to 23, NYC wall clock). A point source (a
   station, a sensor) gets its `ZoneKey` in silver, the way `nb_silver_air_quality` places sensors in

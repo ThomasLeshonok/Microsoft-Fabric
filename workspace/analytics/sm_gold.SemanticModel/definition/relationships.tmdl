@@ -49,3 +49,11 @@ relationship 75e22e1a-b8be-473a-99c8-596f4f6ecfea
 relationship 41d156e4-45d8-4624-803f-35abaf01dd68
 	fromColumn: FactAirQualityHourly.ZoneKey
 	toColumn: DimZone.ZoneKey
+
+relationship 242c8205-efd4-44f0-8b88-e3e4e5794c41
+	fromColumn: FactAirQualityDaily.PollutantKey
+	toColumn: DimPollutant.PollutantKey
+
+relationship 2abdfe48-ea7f-489e-a543-2f58671fc651
+	fromColumn: FactAirQualityHourly.PollutantKey
+	toColumn: DimPollutant.PollutantKey

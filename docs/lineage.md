@@ -58,6 +58,7 @@ flowchart LR
         DimDate[[DimDate]]
         DimHour[[DimHour]]
         DimTripEnd[[DimTripEnd]]
+        DimPollutant[[DimPollutant]]
         DimZone[[DimZone]]
         DimFX[[DimFX]]
         DimGDP[[DimGDP]]
@@ -105,8 +106,9 @@ flowchart LR
     s_ecb --> FactTaxiDaily
     s_day --> FactAirQualityDaily
     s_hour --> FactAirQualityHourly
+    s_sen --> DimPollutant
 
-    DimDate & DimHour & DimTripEnd & DimZone & DimFX & DimGDP --> sm
+    DimDate & DimHour & DimTripEnd & DimPollutant & DimZone & DimFX & DimGDP --> sm
     FactTaxiDaily & FactTaxiHourly & FactAirQualityDaily & FactAirQualityHourly --> sm
 
     sm --> p_mob & p_aq & p_corr & p_tod & p_no2 & p_econ
@@ -118,8 +120,8 @@ flowchart LR
 |---|---|
 | Mobility | `FactTaxiDaily`, `DimDate`, `DimZone`, `DimTripEnd` |
 | Air Quality | `FactAirQualityDaily`, `DimDate`, `DimZone` |
-| Mobility vs Air Quality | `FactTaxiDaily`, `FactTaxiHourly`, `FactAirQualityDaily`, `FactAirQualityHourly`, `DimDate`, `DimZone`, `DimTripEnd` |
-| Time of Day | `FactTaxiHourly`, `FactAirQualityHourly`, `DimHour`, `DimDate`, `DimZone`, `DimTripEnd` |
+| Mobility vs Air Quality | `FactTaxiDaily`, `FactTaxiHourly`, `FactAirQualityDaily`, `FactAirQualityHourly`, `DimDate`, `DimZone`, `DimTripEnd`, `DimPollutant` |
+| Time of Day | `FactTaxiHourly`, `FactAirQualityHourly`, `DimHour`, `DimDate`, `DimZone`, `DimTripEnd`, `DimPollutant` |
 | NO2 | `FactAirQualityDaily`, `FactAirQualityHourly`, `FactTaxiHourly`, `DimHour`, `DimDate`, `DimZone` |
 | Economic Impact | `FactTaxiDaily`, `FactAirQualityDaily`, `DimFX`, `DimGDP`, `DimDate` |
 

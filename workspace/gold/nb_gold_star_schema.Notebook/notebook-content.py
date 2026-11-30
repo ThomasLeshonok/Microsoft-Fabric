@@ -32,6 +32,7 @@
 # | `FactAirQualityDaily` | one day, zone and pollutant | `silver_air_quality_daily` |
 # | `DimHour` | one hour of the day, 0 to 23, with its day part | generated |
 # | `DimTripEnd` | one trip end: Pickup or Dropoff | generated |
+# | `DimPollutant` | one OpenAQ pollutant, with its display name and unit | `silver_air_quality_sensors` |
 # | `FactTaxiHourly` | one day, hour, zone and trip end | `silver_taxi_trips` |
 # | `FactAirQualityHourly` | one day, hour, zone and pollutant | `silver_air_quality_hourly` |
 #
@@ -50,6 +51,12 @@
 # * `FactAirQualityDaily`: sensor days below `min_percent_complete` coverage are left out (EPA uses 75%). The zone is the
 #   reading's `taxi_zone_id` from silver; a sensor in no zone gets `ZoneKey = -1`. Measures:
 #   sensors reporting, mean of their daily averages, lowest minimum, highest maximum.
+# * `DimPollutant`: one row per pollutant in `POLLUTANT_KEYS`, plus `PollutantKey = -1` (Unknown). The keys are fixed,
+#   numbered in the order of the silver `SUPPORTED_UNITS`, so a rebuild never renumbers the keys already appended to the
+#   air quality facts; a pollutant added to `SUPPORTED_UNITS` needs the next free key here. The facts store only
+#   `PollutantKey`; a code missing from `POLLUTANT_KEYS` gets `-1`. Silver allows one unit per pollutant, so `Unit`
+#   lives here, from `silver_air_quality_sensors`, with `DisplayName` (the highest spelling when sensors differ); both
+#   stay empty for a pollutant without sensors until the next `rebuild`.
 # * Hourly facts use the NYC wall-clock hour of silver (trip end time, `measured_hour`), so both line up on `HourKey`;
 #   the repeated hour when daylight saving time ends is one hour with both readings. `FactTaxiHourly`: trips.
 #   `FactAirQualityHourly`: sensors reporting, mean and highest hourly value.
@@ -65,8 +72,8 @@
 #     after a column change drop that table in `wh_gold` before the next run.
 #   * `append_missing` appends only rows newer than the latest period already in `wh_gold` (the table's
 #     `append_rule`: `DateKey`, `DateKey` and `HourKey` for `FactAirQualityHourly`, or `Year` per country for
-#     `DimGDP`) and never rewrites a row; a missing table gets every row. `DimZone`, `DimHour` and `DimTripEnd` have
-#     no period, so they only rebuild. Silver rows that arrive for a day already in gold are skipped until the next
+#     `DimGDP`) and never rewrites a row; a missing table gets every row. `DimZone`, `DimHour`, `DimTripEnd` and
+#     `DimPollutant` have no period, so they only rebuild. Silver rows that arrive for a day already in gold are skipped until the next
 #     `rebuild`.
 #
 # Exits with one report per table: rows written (rows appended for `append_missing`).
@@ -103,6 +110,7 @@ SILVER_TRIPS_TABLE = "silver_taxi_trips"
 SILVER_ZONES_TABLE = "silver_taxi_zones"
 SILVER_AIR_QUALITY_DAILY_TABLE = "silver_air_quality_daily"
 SILVER_AIR_QUALITY_HOURLY_TABLE = "silver_air_quality_hourly"
+SILVER_AIR_QUALITY_SENSORS_TABLE = "silver_air_quality_sensors"
 SILVER_EXCHANGE_RATES_TABLE = "silver_ecb_exchange_rates"
 SILVER_INDICATORS_TABLE = "silver_worldbank_indicators"
 NYC_TIME_ZONE = "America/New_York"
@@ -111,6 +119,19 @@ APPEND_MISSING = "append_missing"
 LATEST_LOADED_PERIOD = "latest_loaded_period"
 EXISTING_TABLES_QUERY = f"SELECT name FROM sys.tables WHERE SCHEMA_NAME(schema_id) = '{WAREHOUSE_SCHEMA}'"
 UNKNOWN_ZONE_KEY = -1
+UNKNOWN_POLLUTANT_KEY = -1
+POLLUTANT_KEYS = {
+    "pm1": 1,
+    "pm25": 2,
+    "pm10": 3,
+    "um003": 4,
+    "no": 5,
+    "no2": 6,
+    "nox": 7,
+    "o3": 8,
+    "co": 9,
+    "so2": 10,
+}
 UNKNOWN = "Unknown"
 NEW_YORK_CITY = "New York City"
 OUTSIDE_NEW_YORK_CITY = "Outside New York City"
@@ -229,6 +250,23 @@ def build_dim_trip_end(session: SparkSession) -> DataFrame:
     return session.createDataFrame([(end.key, end.name) for end in TRIP_ENDS], "TripEndKey int, TripEnd string")
 
 
+def pollutant_key(code: Column) -> Column:
+    keys = F.create_map(*[F.lit(value) for pair in POLLUTANT_KEYS.items() for value in pair])
+    return F.coalesce(keys[code], F.lit(UNKNOWN_POLLUTANT_KEY))
+
+
+def build_dim_pollutant(sensors: DataFrame) -> DataFrame:
+    known = [(key, code) for code, key in POLLUTANT_KEYS.items()]
+    pollutants = sensors.sparkSession.createDataFrame(known, "PollutantKey int, Pollutant string")
+    attributes = sensors.groupBy(F.col("parameter_name").alias("Pollutant")).agg(
+        F.max("parameter_display_name").alias("DisplayName"),
+        F.max("parameter_units").alias("Unit"),
+    )
+    known_pollutants = pollutants.join(attributes, "Pollutant", "left").select("PollutantKey", "Pollutant", "DisplayName", "Unit")
+    unknown = sensors.sparkSession.createDataFrame([(UNKNOWN_POLLUTANT_KEY, UNKNOWN, UNKNOWN, UNKNOWN)], known_pollutants.schema)
+    return known_pollutants.unionByName(unknown)
+
+
 def build_dim_zone(zones: DataFrame) -> DataFrame:
     borough = F.col("borough")
     zone_key = F.col("location_id")
@@ -337,7 +375,7 @@ def build_fact_taxi_daily(trips: DataFrame, dim_zone: DataFrame, rates: DataFram
 def build_fact_air_quality_daily(readings: DataFrame, min_percent_complete: float) -> DataFrame:
     covered = readings.where(F.col("percent_complete") >= min_percent_complete)
     zone_key = F.coalesce("taxi_zone_id", F.lit(UNKNOWN_ZONE_KEY)).alias("ZoneKey")
-    daily = covered.groupBy("measured_date", zone_key, "parameter_name", "parameter_units").agg(
+    daily = covered.groupBy("measured_date", zone_key, "parameter_name").agg(
         F.countDistinct("sensor_id").alias("SensorCount"),
         F.avg("avg_value").alias("AvgValue"),
         F.min("min_value").alias("MinValue"),
@@ -346,8 +384,7 @@ def build_fact_air_quality_daily(readings: DataFrame, min_percent_complete: floa
     return daily.select(
         date_key("measured_date").alias("DateKey"),
         "ZoneKey",
-        F.col("parameter_name").alias("Pollutant"),
-        F.col("parameter_units").alias("Unit"),
+        pollutant_key(F.col("parameter_name")).alias("PollutantKey"),
         "SensorCount",
         "AvgValue",
         "MinValue",
@@ -369,7 +406,7 @@ def build_fact_taxi_hourly(trips: DataFrame, dim_zone: DataFrame) -> DataFrame:
 
 def build_fact_air_quality_hourly(readings: DataFrame) -> DataFrame:
     zone_key = F.coalesce("taxi_zone_id", F.lit(UNKNOWN_ZONE_KEY)).alias("ZoneKey")
-    hourly = readings.groupBy("measured_date", "measured_hour", zone_key, "parameter_name", "parameter_units").agg(
+    hourly = readings.groupBy("measured_date", "measured_hour", zone_key, "parameter_name").agg(
         F.countDistinct("sensor_id").alias("SensorCount"),
         F.avg("value").alias("AvgValue"),
         F.max("value").alias("MaxValue"),
@@ -378,8 +415,7 @@ def build_fact_air_quality_hourly(readings: DataFrame) -> DataFrame:
         date_key("measured_date").alias("DateKey"),
         F.col("measured_hour").cast("int").alias("HourKey"),
         "ZoneKey",
-        F.col("parameter_name").alias("Pollutant"),
-        F.col("parameter_units").alias("Unit"),
+        pollutant_key(F.col("parameter_name")).alias("PollutantKey"),
         "SensorCount",
         "AvgValue",
         "MaxValue",
@@ -425,6 +461,7 @@ GOLD_TABLES = {
     "FactAirQualityDaily": GoldTable(_fact_air_quality_daily, AppendRule("DateKey")),
     "DimHour": GoldTable(lambda inputs: build_dim_hour(inputs.session)),
     "DimTripEnd": GoldTable(lambda inputs: build_dim_trip_end(inputs.session)),
+    "DimPollutant": GoldTable(lambda inputs: build_dim_pollutant(inputs.silver(SILVER_AIR_QUALITY_SENSORS_TABLE))),
     "FactTaxiHourly": GoldTable(_fact_taxi_hourly, AppendRule("DateKey")),
     "FactAirQualityHourly": GoldTable(_fact_air_quality_hourly, AppendRule("DateKey", hour_column="HourKey")),
 }

@@ -92,6 +92,8 @@ DimDate ──< FactTaxiDaily >── DimZone
    ├────< FactAirQualityHourly >──┘
    ├── DimFX   (DateKey)
    └── DimGDP  (Year)
+
+DimPollutant ──< FactAirQualityDaily, FactAirQualityHourly   (PollutantKey)
 ```
 
 * Hourly facts use the NYC wall-clock hour of silver (trip end time, `measured_hour`). The hour repeated when daylight
@@ -101,6 +103,10 @@ DimDate ──< FactTaxiDaily >── DimZone
 * Air quality keeps sensor days with `percent_complete >= min_percent_complete` (default 75, as EPA). Its zone is the
   reading's `taxi_zone_id` from `silver_air_quality_daily`. Taxi trips carry only zone ids, no coordinates, so both facts slice by the same
   `DimZone`; a sensor outside every zone (New Jersey, water) gets `ZoneKey = -1`.
+* `DimPollutant` holds one row per pollutant in `POLLUTANT_KEYS`, plus `PollutantKey = -1` (Unknown), with its display
+  name and unit from `silver_air_quality_sensors`. Silver allows one unit per pollutant, so the air quality facts carry
+  only the int `PollutantKey`. The keys are fixed (1 to 10, in the order of the silver `SUPPORTED_UNITS`), so a
+  rebuild never renumbers keys already appended; a pollutant added to `SUPPORTED_UNITS` needs the next free key.
 * Taxi facts hold each trip twice, once per `DimTripEnd`: at its pickup zone and time, and at its dropoff zone and
   time. A trip end whose zone is missing from `DimZone` gets `ZoneKey = -1`. Trip ends after the last pickup day
   (hour for `FactTaxiHourly`) in silver wait for the next run, so `append_missing` never skips the dropoffs of trips
@@ -114,13 +120,15 @@ DimDate ──< FactTaxiDaily >── DimZone
   Its append watermark is `DateKey * 100 + HourKey`; the second copy of the hour repeated when daylight saving time
   ends arrives after that hour is loaded, so it waits for the next `rebuild`.
 * `append_missing` never rewrites a row: silver rows that arrive for a day (or GDP year) already in `wh_gold` are
-  skipped until the next `rebuild`. `DimZone`, `DimHour` and `DimTripEnd` have no period and only rebuild.
+  skipped until the next `rebuild`. `DimZone`, `DimHour`, `DimTripEnd` and `DimPollutant` have no period and only
+  rebuild; a pollutant first seen in silver gets its `DisplayName` and `Unit` with the next `rebuild`.
 
 ## Power BI (`sm_gold`, `rpt_nyc_insights`)
 
 `sm_gold` reads the `wh_gold` tables in Direct Lake mode (no import, no refresh copy). Relationships:
 the four facts to `DimDate` (`DateKey`) and `DimZone` (`ZoneKey`), the hourly facts also to `DimHour` (`HourKey`),
-the taxi facts also to `DimTripEnd` (`TripEndKey`), `DimFX` to `DimDate`. `DimGDP` has no relationship (`DimDate[Year]` is not unique); its measures filter it with `TREATAS`.
+the taxi facts also to `DimTripEnd` (`TripEndKey`), the air quality facts also to `DimPollutant` (`PollutantKey`), `DimFX`
+to `DimDate`. `DimGDP` has no relationship (`DimDate[Year]` is not unique); its measures filter it with `TREATAS`.
 
 | Measure | Rule |
 |---|---|
@@ -289,7 +297,9 @@ Once, after the first sync:
    `wh_gold.dbo.DimGDP` once before the next run too. `DimHour`, `FactTaxiHourly`
    and `FactAirQualityHourly` are new tables, so the first run creates them. The taxi facts gained trip ends
    (`PickupZoneKey` became `ZoneKey`, plus `TripEndKey`): drop `wh_gold.dbo.FactTaxiDaily` and
-   `wh_gold.dbo.FactTaxiHourly` once before the next run; `DimTripEnd` is new. `sm_gold` reads the new rows directly
+   `wh_gold.dbo.FactTaxiHourly` once before the next run; `DimTripEnd` is new. The air quality facts replaced `Pollutant` and
+   `Unit` with `PollutantKey`, the key to the new `DimPollutant`: drop `wh_gold.dbo.FactAirQualityDaily` and `wh_gold.dbo.FactAirQualityHourly` once
+   before the next run. `sm_gold` reads the new rows directly
    (Direct Lake), no refresh needed unless automatic updates are off.
    Then schedule the gold pipelines; each appends only the periods after the latest one in `wh_gold`, so a skipped run
    is caught up by the next one:

@@ -16,6 +16,7 @@ flowchart LR
     subgraph bronze_items[Bronze items]
         pl_taxi[pl_ingest_taxi]
         nb_zip[nb_download_zip_members]
+        pl_fhvhv[pl_ingest_fhvhv]
         df_ecb[df_ecb_exchange_rates]
         df_wb[df_worldbank_indicators]
         pl_oaq[pl_ingest_openaq]
@@ -27,6 +28,7 @@ flowchart LR
         b_trips[/"Files/trips/nyctaxi_yellow/yyyy/MM/*.parquet"/]
         b_shp[/"Files/nyctaxi_yellow/taxi_zones/taxi_zones .shp .dbf .prj"/]
         b_lookup[(taxi_zone_lookup)]
+        b_fhvhv[/"Files/trips/nyctaxi_fhvhv/yyyy/MM/*.parquet"/]
         b_ecb[(bronze_ecb_exchange_rates)]
         b_wb[(bronze_worldbank_indicators)]
         b_oaq_loc[(bronze_openaq_locations)]
@@ -90,11 +92,12 @@ flowchart LR
     df_oaq --> b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea
     nb_oaq --> b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea & b_oaq_raw
 
-    b_trips --> nb_trips --> s_trips
+    b_trips & b_fhvhv --> nb_trips --> s_trips
     b_lookup --> nb_zones
     b_shp --> nb_zones --> s_zones
     b_ecb --> nb_ecb --> s_ecb
     b_wb --> nb_wb --> s_wb
+    tlc --> pl_fhvhv --> b_fhvhv
     b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea --> nb_aq
     s_zones --> nb_aq
     nb_aq --> s_sen & s_day & s_hour

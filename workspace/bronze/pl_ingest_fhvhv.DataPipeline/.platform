@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "pl_ingest_fhvhv",
+    "description": "First run backfills NYC TLC High Volume FHV trip files from 2019-02 to the latest published month, later runs copy only that month; keeps only the columns silver reads."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "d7305a7a-1a2c-409b-b90e-a2af1827e6b0"
+  }
+}

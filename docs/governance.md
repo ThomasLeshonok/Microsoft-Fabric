@@ -25,7 +25,7 @@ Checked on the providers' sites on 2026-11-25. Recheck before publishing outside
 
 | Source | Data | Terms | Our handling |
 |---|---|---|---|
-| NYC Taxi & Limousine Commission | yellow trip records, `taxi_zone_lookup.csv`, `taxi_zones.zip` | The TLC trip data page names no open licence; the NYC.gov terms of use apply (content provided "as is", no warranty). TLC states the trip data comes from the technology providers and makes no representation as to its accuracy. NYC publishes agency data open by default under its Open Data Law. | Credit "NYC Taxi & Limousine Commission"; treat accuracy as unwarranted (the silver rules exist for that). Before redistributing the data outside the organisation, confirm the terms on the dataset's NYC Open Data page. |
+| NYC Taxi & Limousine Commission | yellow and High Volume FHV trip records, `taxi_zone_lookup.csv`, `taxi_zones.zip` | The TLC trip data page names no open licence; the NYC.gov terms of use apply (content provided "as is", no warranty). TLC states the trip data comes from the technology providers and makes no representation as to its accuracy. NYC publishes agency data open by default under its Open Data Law. | Credit "NYC Taxi & Limousine Commission"; treat accuracy as unwarranted (the silver rules exist for that). Before redistributing the data outside the organisation, confirm the terms on the dataset's NYC Open Data page. |
 | OpenAQ | locations, sensors, daily and hourly measurements | No single licence: OpenAQ aggregates openly licensed data, and each provider's own licence applies (the API lists them under `licenses`). Data is offered as is, without warranty; an API key is required, scraping is forbidden, and the hosted API may not be used to build a product that substantially duplicates OpenAQ. | Credit OpenAQ and the original provider (`provider_name`); check the licence of each provider before redistributing. |
 | World Bank | `NY.GDP.MKTP.CD` (GDP, current US$) | Creative Commons Attribution 4.0 (CC BY 4.0) unless a dataset is labelled otherwise, plus the World Bank dataset terms: no implied endorsement, no use of the World Bank name or logos; datasets and APIs provided without warranty. | Credit in the form "The World Bank: [dataset name]: [data source]", here World Development Indicators, GDP (current US$). |
 | European Central Bank | `EXR` `D.USD.EUR.SP00.A` reference rates | ESCB policy on the reuse of statistics: free reuse, commercial or not, if the source is credited and the statistics and metadata are not modified; third-party data is excluded. | Credit "Source: ECB statistics". Published rates are kept unchanged; the rates silver fills in for weekends and holidays are derived values and are marked `is_published = false`. |
@@ -79,7 +79,7 @@ any rule is dropped (`is_invalid` in `nb_silver_delta_tables`); then one row per
 
 | Notebook | Rules | Deduplication | Extra report fields |
 |---|---|---|---|
-| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `unrealistic_speed` (flag `N` and over 2.5 miles per minute, a trip with distance and no duration included), `unrealistic_distance` (over 1000 miles), `zero_distance_and_amount`, `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per month (`month`) |
+| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `unrealistic_speed` (flag `N` or FHV, and over 2.5 miles per minute, a trip with distance and no duration included), `unrealistic_distance` (over 1000 miles), `zero_distance_and_amount`, `no_fare_and_no_pay` (FHV with fare and driver pay both 0 or negative; otherwise an FHV amount at or below 0 becomes null and the trip stays), `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per file (`taxi_id`, `month`) |
 | `nb_silver_taxi_zones` | `invalid_zone_rules`: `missing_location_id` | one row per `location_id` | `zones_without_boundary` |
 | `nb_silver_ecb_exchange_rates` | `invalid_rate_rules`: `missing_key`, `non_daily_frequency`, `missing_rate`, `non_positive_rate` | latest `ingested_at` per pair and day | `days_carried_forward` |
 | `nb_silver_worldbank_indicators` | `invalid_indicator_rules`: `missing_key`, `non_annual_period`, `missing_value`, `unknown_currency` | latest `ingested_at` per indicator, country and year | - |
@@ -124,7 +124,7 @@ description and the README *Run order*:
 | `df_worldbank_indicators` | yearly (or monthly) | World Bank publication |
 | `pl_ingest_openaq` | hourly (`lookback_hours = 3`) and daily (`lookback_hours = 48`, `compact_tables = true`) | - |
 | `pl_silver_air_quality` | hourly | `pl_ingest_openaq`; adds days in NYC hour `daily_load_hour` |
-| `pl_silver_taxi_trips` | monthly | `pl_ingest_taxi` |
+| `pl_silver_taxi_trips` | monthly | `pl_ingest_taxi`, `pl_ingest_fhvhv` |
 | `pl_silver_ecb_exchange_rates` | daily | `df_ecb_exchange_rates` |
 | `pl_silver_worldbank_indicators` | yearly (or monthly) | `df_worldbank_indicators` |
 | `pl_gold_hourly` | hourly | `pl_silver_air_quality` |
@@ -133,3 +133,4 @@ description and the README *Run order*:
 | `pl_silver_startup`, `nb_gold_star_schema` (`rebuild`) | on demand | after rule or schema changes |
 
 `sm_gold` is Direct Lake: it reads new `wh_gold` rows without a refresh unless automatic updates are turned off.
+| `pl_ingest_fhvhv` | monthly, late in the month | TLC publication (about two months late) |

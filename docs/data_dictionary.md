@@ -22,6 +22,7 @@ Conventions:
 | Path | Written by | Content |
 |---|---|---|
 | `Files/trips/nyctaxi_yellow/yyyy/MM/yellow_tripdata_yyyy-MM.parquet` | `pl_ingest_taxi` | TLC yellow taxi trip records, one file per month, as published (`VendorID`, `tpep_pickup_datetime`, `tpep_dropoff_datetime`, `passenger_count`, `trip_distance`, `RatecodeID`, `store_and_fwd_flag`, `PULocationID`, `DOLocationID`, `payment_type`, the fare components, `total_amount`). The column set and types vary by year; `nb_silver_taxi_trips` maps them to one schema. |
+| `Files/trips/nyctaxi_fhvhv/yyyy/MM/fhvhv_tripdata_yyyy-MM.parquet` | `pl_ingest_fhvhv` | TLC High Volume For-Hire Vehicle trip records from 2019-02, one file per month, only `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_miles`, `trip_time` (seconds), `base_passenger_fare`, `driver_pay`; the other published columns are dropped by the Copy. |
 | `Files/nyctaxi_yellow/taxi_zones/taxi_zones.shp`, `.shx`, `.dbf`, `.prj` | `nb_download_zip_members` | TLC taxi zone polygons (NY State Plane, EPSG:2263, US feet); the `.dbf` holds `LocationID`, `zone`, `borough`. |
 | `Files/OpenAQ/<entity>/run_date=<date>/<entity>.jsonl` | `nb_ingest_openaq` | raw OpenAQ API responses of a backfill run, one JSON object per line; `sensor_measurements` split per `sensor_id=<id>/<window>.jsonl`. |
 
@@ -182,31 +183,31 @@ Built by the `nb_silver_*` notebooks; column lists come from each notebook's `no
 
 ### `silver_taxi_trips`
 
-`nb_silver_taxi_trips` from the bronze trip files. One row per trip (`TRIP_KEY`). Partitioned by `pickup_year`,
-`pickup_month`.
+`nb_silver_taxi_trips` from the bronze yellow and High Volume FHV trip files. One row per trip (`TRIP_KEY`, built
+with the yellow `VendorID` before it is dropped). Partitioned by `taxi_id`, `pickup_year`, `pickup_month`. Source
+column: yellow / FHV.
 
 | Column | Type | Meaning | Source |
 |---|---|---|---|
-| `vendor_id` | tinyint | TPEP technology provider code | `VendorID` |
-| `pickup_datetime` | timestamp | meter engaged, NYC wall clock | `tpep_pickup_datetime` |
-| `dropoff_datetime` | timestamp | meter disengaged, NYC wall clock | `tpep_dropoff_datetime` |
-| `passenger_count` | tinyint | passengers, as entered by the driver | `passenger_count` |
-| `trip_distance` | double | trip distance in miles | `trip_distance` |
-| `rate_code_id` | tinyint | final rate code | `RatecodeID` |
+| `taxi_id` | CHAR(1) | `Y` yellow taxi, `H` High Volume For-Hire Vehicle | file name prefix (`yellow_`, `fhvhv_`) |
+| `pickup_datetime` | timestamp | pickup, NYC wall clock | `tpep_pickup_datetime` / `pickup_datetime` |
+| `dropoff_datetime` | timestamp | drop-off, NYC wall clock | `tpep_dropoff_datetime` / `dropoff_datetime` |
+| `passenger_count` | tinyint | passengers, as entered by the driver; null for FHV | `passenger_count` / - |
+| `trip_distance` | double | trip distance in miles | `trip_distance` / `trip_miles` |
 | `pickup_location_id` | smallint | TLC pickup zone | `PULocationID` |
 | `dropoff_location_id` | smallint | TLC drop-off zone | `DOLocationID` |
-| `payment_type` | tinyint | payment code (`0` flex fare, `6` voided) | `payment_type` |
-| `fare_amount` | double | time and distance fare in US$, made positive | `fare_amount` (`abs`) |
-| `total_amount` | double | amount charged in US$ (without cash tips), made positive | `total_amount` (`abs`) |
+| `payment_type` | tinyint | payment code (`0` flex fare, `6` voided); null for FHV | `payment_type` / - |
+| `fare_amount` | double | fare in US$ before fees and tips; yellow made positive, FHV null when 0 or negative (discount netted in) | `fare_amount` (`abs`) / `base_passenger_fare` |
+| `total_amount` | double | yellow: amount charged in US$ (without cash tips), made positive; FHV: driver pay, null when 0 or negative (not reported) | `total_amount` (`abs`) / `driver_pay` |
 | `pickup_date` | date | pickup day | derived from `pickup_datetime` |
 | `pickup_year` | smallint | pickup year | derived |
 | `pickup_month` | tinyint | pickup month | derived |
 | `pickup_hour` | tinyint | pickup hour, 0 to 23 | derived |
 | `pickup_day_of_week` | tinyint | 1 = Monday | derived |
 | `is_weekend` | boolean | Saturday or Sunday | derived |
-| `trip_duration_minutes` | double | drop-off minus pickup, 2 decimals | derived |
+| `trip_duration_minutes` | double | yellow: drop-off minus pickup; FHV: `trip_time` / 60; 2 decimals | derived |
 
-Dropped from bronze: `store_and_fwd_flag` and the fare components (`extra`, `mta_tax`, `tip_amount`,
+Dropped from bronze: `VendorID`, `RatecodeID`, `store_and_fwd_flag` and the fare components (`extra`, `mta_tax`, `tip_amount`,
 `tolls_amount`, `improvement_surcharge`, `congestion_surcharge`, `Airport_fee`, ...).
 
 ### `silver_taxi_zones`

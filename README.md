@@ -11,6 +11,7 @@ with workspace Git integration or publish it with `fabric-cicd` (`scripts/deploy
 
 Data scope starts at **2016-03**. The pipeline drops months before `2016-03`, the OpenAQ notebook and dataflow fail if
 the start date is earlier than `2016-03-01`, ECB uses `startPeriod=2016-03-01`, and World Bank uses `date=2016:<current year>`.
+High Volume FHV trips start at **2019-02**, the first month TLC publishes them.
 
 ## `lh_bronze` Files layout
 
@@ -22,6 +23,10 @@ Files/
 │   ├── 2016/03/yellow_tripdata_2016-03.parquet
 │   ├── ...
 │   └── 2026/09/yellow_tripdata_2026-09.parquet
+├── nyctaxi_fhvhv/
+│   ├── 2019/02/fhvhv_tripdata_2019-02.parquet   (only the columns silver reads)
+│   ├── ...
+│   └── 2026/09/fhvhv_tripdata_2026-09.parquet
 └── OpenAQ/            <entity>/run_date=<date>/<entity>.jsonl   (locations, sensors, sensor_days; sensor_measurements split per sensor_id=<id>/<window>.jsonl)
 ```
 
@@ -33,6 +38,7 @@ Files/
 | `nb_http_download` | validates a URL (http/https, host, no whitespace), checks it exists (HEAD, falling back to a streamed GET when HEAD is refused), then streams any file type to OneLake | one file |
 | `nb_download_zip_members` | downloads a ZIP with the `nb_http_download` classes (via `%run`) and lands only the members named in `members_json`, matched by base name; by default `taxi_zones.shp`, `.shx`, `.dbf` (`LocationID`, `zone`, `borough`) and `.prj` (EPSG:2263) from `misc/taxi_zones.zip` | `Files/nyctaxi_yellow/taxi_zones/` |
 | `pl_ingest_taxi` | `Get Metadata` checks the trips folder: missing means backfill from `locked_scope_start` (2016-03), present means only the latest published month (now minus `publish_lag_months`, default 2); then `ForEach` HTTP Copy, plus `taxi_zone_lookup.csv` | `Files/nyctaxi_yellow/yyyy/MM/`, `Files/nyctaxi_yellow/taxi_zone_lookup.csv` |
+| `pl_ingest_fhvhv` | same month logic as `pl_ingest_taxi` with `locked_scope_start` 2019-02; per month a binary Copy stages the High Volume FHV parquet in `staging/fhvhv` (a Parquet read needs a seekable source, HTTP is not), a Parquet Copy writes only `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_miles`, `trip_time`, `base_passenger_fare`, `driver_pay`, then the staged file is deleted | `Files/nyctaxi_fhvhv/yyyy/MM/` |
 | `df_ecb_exchange_rates` | ECB `EXR` CSV (`D.USD.EUR.SP00.A`, from 2016-03-01); appends only days whose `key`, `time_period` are not in the table yet | `bronze_ecb_exchange_rates` |
 | `df_worldbank_indicators` | World Bank JSON with `per_page=1000`, every page, second array element expanded; appends only published values (`value` not null) whose `indicator_id`, `country_iso3`, `period` are not in the table yet | `bronze_worldbank_indicators` |
 | `df_openaq_nyc` | NYC locations (bbox), then their sensors, then `/days` and raw `/measurements` (monthly windows) per sensor, paginated with `List.Generate` (`page`, `limit=1000`); appends only locations and sensors not in the table yet | `bronze_openaq_*` |
@@ -40,7 +46,7 @@ Files/
 | `nb_compact_bronze_tables` | `OPTIMIZE` packs parquet files smaller than `target_file_size_bytes` (1 MB) into files of at most that size, then `VACUUM` (168 h); run by `pl_ingest_openaq` after a backfill or with `compact_tables = true` | `bronze_openaq_sensor_days`, `bronze_openaq_sensor_measurements` |
 | `lh_silver` (Lakehouse) | silver layer, fixed schemas | `silver_*` tables |
 | `nb_silver_delta_tables` | loaded by the silver notebooks with `%run`; creates each table with `CREATE OR REPLACE TABLE` DDL built from the DataFrame schema plus `CHAR(n)`/`VARCHAR(n)` overrides (Spark DataFrames turn both into `string`), stores the schema in the table property `silver.schema` and rebuilds a table whose schema changed; writes go through `writeTo`, so a too long text or an out-of-range integer fails the write; holds the shared `load_mode` logic: `rebuild` recreates a table from all of bronze, `append_missing` appends only rows newer than the latest period in silver for their key (never rewrites a row; loads everything into a missing table, raises `OutdatedTableError` on an outdated schema); also holds what every silver notebook shares: rule checks and counts (`is_invalid`, `count_rule_hits`), the exit report (`TableReport`, `build_table_report`), `keep_latest_ingestion` and the OneLake paths (`bronze_table_path`, `lakehouse_path`); `SilverDataset` + `load_dataset` load a simple API source from one spec (tables, transform functions, series key and period column, text types) | - |
-| `nb_silver_taxi_trips` | reads each bronze trip file straight from `lh_bronze` (no raw copy in silver), normalizes columns to one schema (amounts: `fare_amount`, `total_amount` only), drops invalid trips (rules in `invalid_trip_rules`), `abs()` on amounts, one row per trip (`TRIP_KEY`, original wins over its refund reversal), adds pickup date/hour/weekday and `trip_duration_minutes`; `load_mode` = `overwrite_months` (default: overwrites each month in `months` = `yyyy-MM,...` or empty for all; a table with an outdated schema is recreated and every month reloaded), `append_missing` (appends only bronze months after the latest month in silver) or `rebuild`; after the first month, `max_parallel_months` (default 4) months load at once; exits with per-month rule counts | `silver_taxi_trips` partitioned by `pickup_year`, `pickup_month` |
+| `nb_silver_taxi_trips` | reads each bronze yellow (`taxi_id` `Y`) and High Volume FHV (`taxi_id` `H`) trip file straight from `lh_bronze` (no raw copy in silver), normalizes columns to one schema (amounts: `fare_amount`, `total_amount` only; FHV `base_passenger_fare`, `driver_pay`; FHV has no `passenger_count`, `payment_type`), drops invalid trips (rules in `invalid_trip_rules`), nulls FHV amounts at or below 0 (discounted fare, unreported driver pay), `abs()` on amounts, one row per trip (`TRIP_KEY`, original wins over its refund reversal), adds pickup date/hour/weekday and `trip_duration_minutes`; `load_mode` = `overwrite_months` (default: overwrites each month in `months` = `yyyy-MM,...` or empty for all; a table with an outdated schema is recreated and every month reloaded), `append_missing` (appends per `taxi_id` only bronze months after its latest month in silver) or `rebuild`; after the first file, `max_parallel_months` (default 4) files load at once; exits with per-file rule counts | `silver_taxi_trips` partitioned by `taxi_id`, `pickup_year`, `pickup_month` |
 | `nb_silver_air_quality` | reads the `bronze_openaq_*` tables from `lh_bronze`, drops redundant columns (constant `period_*`, period ends, day `value` = rounded `avg`, coverage counts, `q25`/`q75`/`sd`, `sensor_name`, `parameter_id`, constant location columns, `locality`, `owner_name`), drops invalid rows (rules in `invalid_reading_rules`, `invalid_sensor_rules`; one unit per parameter in `SUPPORTED_UNITS`), keeps the latest `ingested_at` per key, drops the current hour and the current NYC day (`unfinished_period`), adds `measured_at` (NYC wall clock) and date/hour/weekday attributes, joins each sensor to its location (`is_reference_monitor`, coordinates) and to the `silver_taxi_zones` boundary containing it (`taxi_zone_id`; a sensor outside every zone is skipped), writes sensors first (only sensors not in silver yet are appended, so a skipped sensor is checked again every run), then gives every hourly and daily reading its sensor's `taxi_zone_id` in place of the OpenAQ `location_id` (still in the sensors table via `sensor_id`) and drops readings of sensors missing from the sensors table; with `load_mode = append_missing` (default) hourly and daily append, per sensor, only readings after its latest `measured_at_utc` / `measured_date` in silver; `rebuild` overwrites every selected table; `tables` = subset of `sensors,hourly,daily`, empty for all; exits with per-table rule counts | `silver_air_quality_hourly`, `silver_air_quality_daily` partitioned by `measured_year`, `silver_air_quality_sensors` |
 | `nb_silver_worldbank_indicators` | reference implementation of a `SilverDataset` (`WORLDBANK_INDICATORS`, loaded by `load_dataset`), see [docs/adding_a_dataset.md](docs/adding_a_dataset.md); reads `bronze_worldbank_indicators` from `lh_bronze`, drops redundant columns (`country_id`, empty `unit`/`obs_status`, `decimals`), turns `period` into smallint `year` (annual periods only), moves the currency out of `indicator_name` into `currency_name` (`GDP (current US$)` becomes `GDP` and `USD`, symbols in `CURRENCY_CODES`), drops invalid rows (rules in `invalid_indicator_rules`), keeps the latest `ingested_at` per indicator, country and year, adds `period_start_date`/`period_end_date`; `load_mode` = `rebuild` (default, overwrites the table) or `append_missing` (appends per indicator and country only the years after its latest year in silver); exits with rule counts | `silver_worldbank_indicators` |
 | `nb_silver_ecb_exchange_rates` | reads `bronze_ecb_exchange_rates` from `lh_bronze`, keeps `base_currency` (`currency_denom`), `quote_currency` (`currency`), `rate_date` and `exchange_rate` (quote units per 1 base unit, e.g. US$ per euro) and drops the series-key repeats and constant/empty SDMX attributes, drops invalid rows (rules in `invalid_rate_rules`; daily series only), keeps the latest `ingested_at` per pair and day, fills weekends and TARGET holidays with the last published rate (`is_published = false`), adds date/weekday attributes; `load_mode` = `rebuild` (default, overwrites the table) or `append_missing` (appends per pair only the days after its latest day in silver, carrying the last silver rate into the gap); exits with rule counts and days carried forward | `silver_ecb_exchange_rates` |
@@ -65,7 +71,7 @@ Set in the silver notebooks, applied by `nb_silver_delta_tables`. Columns not li
 
 | Table | `tinyint` | `smallint` | `int` | `CHAR(3)` | `VARCHAR(n)` |
 |---|---|---|---|---|---|
-| `silver_taxi_trips` | `vendor_id`, `passenger_count`, `rate_code_id`, `payment_type`, `pickup_month`, `pickup_hour`, `pickup_day_of_week` | `pickup_year`, `pickup_location_id`, `dropoff_location_id` | | | |
+| `silver_taxi_trips` | `passenger_count`, `payment_type`, `pickup_month`, `pickup_hour`, `pickup_day_of_week` | `pickup_year`, `pickup_location_id`, `dropoff_location_id` | | | |
 | `silver_air_quality_sensors` | | `taxi_zone_id` | `location_id`, `sensor_id` | | `parameter_name` (5), `parameter_units` (15), `parameter_display_name` (15) |
 | `silver_air_quality_hourly`, `_daily` | `measured_hour` (hourly), `measured_month`, `measured_day_of_week` | `taxi_zone_id`, `measured_year` | `sensor_id` | | `parameter_name` (5), `parameter_units` (15) |
 | `silver_worldbank_indicators` | | `year` | | `indicator_name`, `currency_name`, `country_iso3` | |
@@ -267,6 +273,7 @@ Once, after the first sync:
    schedule it monthly with no parameters: each run copies only that latest month. Schedule it late in the month
    (TLC usually publishes mid-month), otherwise the Copy fails with 404. A month missed by a skipped run is not
    filled in later; rerun after deleting the trips folder, or copy that month by hand.
+   `pl_ingest_fhvhv` works the same way from 2019-02; schedule it next to `pl_ingest_taxi`.
 2. `df_ecb_exchange_rates` and `df_worldbank_indicators` (tables)
 3. `pl_ingest_openaq`: run it once with `run_backfill = true`, which runs only `nb_ingest_openaq` from
    `backfill_date_from` (default `2016-03-01`) to yesterday, resuming each sensor after the rows already loaded.
@@ -284,7 +291,8 @@ Once, after the first sync:
    * `pl_silver_air_quality`: hourly, after `pl_ingest_openaq`, never while bronze OpenAQ tables are being written.
      Every run adds new sensors and the finished hours missing per sensor; the run in NYC hour `daily_load_hour` also adds
      the finished days missing per sensor. Set `daily_load_hour` after the daily `pl_ingest_openaq` run.
-   * `pl_silver_taxi_trips`: monthly, after `pl_ingest_taxi`; appends the bronze months after the latest silver month.
+   * `pl_silver_taxi_trips`: monthly, after `pl_ingest_taxi` and `pl_ingest_fhvhv`; appends, per `taxi_id`, the bronze
+     months after its latest silver month.
    * `pl_silver_ecb_exchange_rates`: daily, after `df_ecb_exchange_rates`.
    * `pl_silver_worldbank_indicators`: after `df_worldbank_indicators` (the World Bank publishes once a year).
    * `nb_silver_taxi_zones` has no incremental mode; rerun `pl_silver_startup` when zones change.

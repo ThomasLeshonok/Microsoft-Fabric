@@ -3,7 +3,7 @@
   "metadata": {
     "type": "DataPipeline",
     "displayName": "pl_silver_taxi_trips",
-    "description": "Schedule monthly after pl_ingest_taxi. Runs nb_silver_taxi_trips with load_mode append_missing: appends only the bronze months after the latest month in silver_taxi_trips, never overwrites a month."
+    "description": "Schedule monthly after pl_ingest_taxi and pl_ingest_fhvhv. Runs nb_silver_taxi_trips with append_missing: per taxi_id appends only bronze months after its latest month in silver_taxi_trips, never overwrites a month."
   },
   "config": {
     "version": "2.0",

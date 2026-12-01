@@ -602,6 +602,40 @@ def test_taxi_pipeline_backfills_from_locked_scope_then_loads_latest_published_m
     assert activities["ForEach month"]["dependsOn"][0]["activity"] == "List months"
 
 
+def test_fhvhv_pipeline_backfills_from_2019_02_and_keeps_only_columns_silver_reads():
+    import json
+
+    from notebook_loader import item_folder
+
+    properties = json.loads((item_folder("pl_ingest_fhvhv.DataPipeline") / "pipeline-content.json").read_text(encoding="utf-8"))["properties"]
+    activities = {activity["name"]: activity for activity in properties["activities"]}
+    assert properties["variables"]["locked_scope_start"]["defaultValue"] == "2019-02"
+    assert properties["concurrency"] == 1
+
+    month_steps = {activity["name"]: activity for activity in activities["ForEach month"]["typeProperties"]["activities"]}
+    stage, trip_copy, delete = (month_steps[name]["typeProperties"] for name in ("Stage trip file", "Copy trip columns", "Delete staged file"))
+    assert month_steps["Copy trip columns"]["dependsOn"][0]["activity"] == "Stage trip file"
+    assert month_steps["Delete staged file"]["dependsOn"][0]["activity"] == "Copy trip columns"
+
+    source_url = stage["source"]["datasetSettings"]["typeProperties"]["location"]["relativeUrl"]["value"]
+    assert (stage["source"]["type"], stage["sink"]["type"]) == ("BinarySource", "BinarySink")
+    assert source_url == "@concat('trip-data/fhvhv_tripdata_', item(), '.parquet')"
+
+    staged = stage["sink"]["datasetSettings"]["typeProperties"]["location"]
+    assert trip_copy["source"]["datasetSettings"]["typeProperties"]["location"] == staged
+    assert delete["datasetSettings"]["typeProperties"]["location"] == staged
+    assert not staged["folderPath"].startswith("trips/")
+
+    sink_folder = trip_copy["sink"]["datasetSettings"]["typeProperties"]["location"]["folderPath"]["value"]
+    assert (trip_copy["source"]["type"], trip_copy["sink"]["type"]) == ("ParquetSource", "ParquetSink")
+    assert sink_folder.startswith("@concat('trips/nyctaxi_fhvhv/'")
+
+    silver = load(("nb_silver_delta_tables", ALL_CELLS), ("nb_silver_taxi_trips", DEFINITION_CELLS))
+    copied = [(mapping["source"]["name"], mapping["sink"]["name"]) for mapping in trip_copy["translator"]["mappings"]]
+    assert all(source == sink for source, sink in copied)
+    assert sorted(source for source, _ in copied) == sorted(silver["HIGH_VOLUME_FHV"].source_columns.values())
+
+
 def test_columns_cast_nested_values(openaq):
     day = {
         "sensorId": 10,
@@ -646,9 +680,10 @@ def test_items_reference_lakehouse_by_logical_id():
 
     lakehouse_id = json.loads((item_folder("lh_bronze.Lakehouse") / ".platform").read_text(encoding="utf-8"))["config"]["logicalId"]
     zero_workspace = "00000000-0000-0000-0000-000000000000"
-    pipeline = json.loads((item_folder("pl_ingest_taxi.DataPipeline") / "pipeline-content.json").read_text(encoding="utf-8"))
-    sinks = re.findall(r'"workspaceId": "([^"]+)",\s*"artifactId": "([^"]+)"', json.dumps(pipeline, indent=2))
-    assert sinks and set(sinks) == {(zero_workspace, lakehouse_id)}
+    for pipeline_name in ("pl_ingest_taxi", "pl_ingest_fhvhv"):
+        pipeline = json.loads((item_folder(f"{pipeline_name}.DataPipeline") / "pipeline-content.json").read_text(encoding="utf-8"))
+        sinks = re.findall(r'"workspaceId": "([^"]+)",\s*"artifactId": "([^"]+)"', json.dumps(pipeline, indent=2))
+        assert sinks and set(sinks) == {(zero_workspace, lakehouse_id)}, pipeline_name
 
     for notebook in WORKSPACE.rglob("*.Notebook/notebook-content.py"):
         content = notebook.read_text(encoding="utf-8")

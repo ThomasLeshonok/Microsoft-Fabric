@@ -120,11 +120,13 @@ MOBILITY = Page(
     "mobility",
     "Mobility",
     (
-        *TRIP_SLICERS,
-        card("trips", measure(TAXI, "Trips"), (644, 16, 143, 80)),
-        card("trips_per_day", measure(TAXI, "Trips per Day"), (803, 16, 143, 80)),
-        card("avg_fare", measure(TAXI, "Avg Fare USD"), (962, 16, 143, 80)),
-        card("trips_yoy", measure(TAXI, "Trips YoY %"), (1121, 16, 143, 80)),
+        date_slicer((16, 16, 260, 80)),
+        borough_slicer((292, 16, 160, 80)),
+        trip_end_slicer((468, 16, 145, 80)),
+        card("trips", measure(TAXI, "Trips"), (632, 16, 143, 80)),
+        card("trips_per_day", measure(TAXI, "Trips per Day"), (787, 16, 143, 80)),
+        card("avg_fare", measure(TAXI, "Avg Fare USD"), (939, 16, 170, 80)),
+        card("trips_yoy", measure(TAXI, "Trips YoY %"), (1121, 16, 155, 80)),
         Visual(
             "trips_by_day",
             "lineChart",
@@ -322,7 +324,7 @@ ECONOMY = Page(
         card("revenue_eur", measure(TAXI, "Revenue EUR"), (528, 16, 180, 80)),
         card("avg_revenue_per_trip_eur", measure(TAXI, "Avg Revenue per Trip EUR"), (724, 16, 180, 80)),
         card("avg_usd_per_eur", measure(FX, "Avg USD per EUR"), (920, 16, 160, 80), EXCHANGE_RATE_LABELS),
-        card("fx_effect", measure(TAXI, "FX Effect EUR"), (1096, 16, 168, 80)),
+        card("fx_effect", measure(TAXI, "FX Effect EUR"), (1096, 16, 173, 80)),
         Visual(
             "revenue_usd_vs_eur",
             "lineChart",

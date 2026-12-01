@@ -35,6 +35,8 @@
 # | `DimPollutant` | one OpenAQ pollutant, with its display name and unit | `silver_air_quality_sensors` |
 # | `FactTaxiHourly` | one day, hour, zone and trip end | `silver_taxi_trips` |
 # | `FactAirQualityHourly` | one day, hour, zone and pollutant | `silver_air_quality_hourly` |
+# | `DimWeatherCondition` | one WMO weather code, with its description and group | generated |
+# | `FactWeatherHourly` | one day and hour, city-wide | `silver_weather_hourly` |
 #
 # * Keys: `DateKey` is `yyyyMMdd`, `ZoneKey` is the TLC `LocationID`. Facts reference `DimDate` and `DimZone`;
 #   `DimFX` joins `DimDate` on `DateKey`, `DimGDP` joins `DimDate` on `Year`.
@@ -63,6 +65,12 @@
 # * `FactAirQualityHourly` holds settled hours only: hours that started at least `air_quality_settle_hours` before the
 #   current UTC hour, so OpenAQ readings that arrive late (the hourly ingestion looks back 3 hours) are in silver
 #   before the hour is appended.
+# * `DimWeatherCondition`: one row per WMO code in `WEATHER_CONDITIONS` (the codes silver accepts), grouped into
+#   Clear, Cloudy, Fog, Drizzle, Rain, Snow and Thunderstorm; `IsPrecipitation` is every group but the first three.
+# * `FactWeatherHourly`: Open-Meteo weather at one point (NYC City Hall), so it has no `ZoneKey` and slices the other
+#   hourly facts by `DateKey` and `HourKey` only. The repeated hour when daylight saving time ends holds both UTC hours:
+#   precipitation and snowfall summed, gusts and `WeatherCode` (higher codes are more severe) the highest, the rest
+#   averaged.
 # * `GOLD_TABLES` is the registry: each gold table is a `GoldTable` with its `build` function, which reads the silver
 #   tables it needs through `GoldInputs.silver`, and its `append_rule` (`None` = rebuild only). Only the selected
 #   tables are built. A new gold table is one `build_*` function plus one `GOLD_TABLES` entry; outside this notebook it
@@ -71,9 +79,10 @@
 #   * `rebuild` (default) overwrites each selected table. `overwrite` keeps the existing Warehouse table definition, so
 #     after a column change drop that table in `wh_gold` before the next run.
 #   * `append_missing` appends only rows newer than the latest period already in `wh_gold` (the table's
-#     `append_rule`: `DateKey`, `DateKey` and `HourKey` for `FactAirQualityHourly`, or `Year` per country for
-#     `DimGDP`) and never rewrites a row; a missing table gets every row. `DimZone`, `DimHour`, `DimTripEnd` and
-#     `DimPollutant` have no period, so they only rebuild. Silver rows that arrive for a day already in gold are skipped until the next
+#     `append_rule`: `DateKey`, `DateKey` and `HourKey` for `FactAirQualityHourly` and `FactWeatherHourly`, or `Year`
+#     per country for
+#     `DimGDP`) and never rewrites a row; a missing table gets every row. `DimZone`, `DimHour`, `DimTripEnd`,
+#     `DimPollutant` and `DimWeatherCondition` have no period, so they only rebuild. Silver rows that arrive for a day already in gold are skipped until the next
 #     `rebuild`.
 #
 # Exits with one report per table: rows written (rows appended for `append_missing`).
@@ -113,6 +122,7 @@ SILVER_AIR_QUALITY_HOURLY_TABLE = "silver_air_quality_hourly"
 SILVER_AIR_QUALITY_SENSORS_TABLE = "silver_air_quality_sensors"
 SILVER_EXCHANGE_RATES_TABLE = "silver_ecb_exchange_rates"
 SILVER_INDICATORS_TABLE = "silver_worldbank_indicators"
+SILVER_WEATHER_TABLE = "silver_weather_hourly"
 NYC_TIME_ZONE = "America/New_York"
 REBUILD = "rebuild"
 APPEND_MISSING = "append_missing"
@@ -152,6 +162,37 @@ DAY_PARTS = (
     (16, "Evening rush"),
     (20, "Evening"),
 )
+DRY_CONDITION_GROUPS = ("Clear", "Cloudy", "Fog")
+WEATHER_CONDITIONS = {
+    0: ("Clear sky", "Clear"),
+    1: ("Mainly clear", "Clear"),
+    2: ("Partly cloudy", "Cloudy"),
+    3: ("Overcast", "Cloudy"),
+    45: ("Fog", "Fog"),
+    48: ("Depositing rime fog", "Fog"),
+    51: ("Light drizzle", "Drizzle"),
+    53: ("Moderate drizzle", "Drizzle"),
+    55: ("Dense drizzle", "Drizzle"),
+    56: ("Light freezing drizzle", "Drizzle"),
+    57: ("Dense freezing drizzle", "Drizzle"),
+    61: ("Slight rain", "Rain"),
+    63: ("Moderate rain", "Rain"),
+    65: ("Heavy rain", "Rain"),
+    66: ("Light freezing rain", "Rain"),
+    67: ("Heavy freezing rain", "Rain"),
+    71: ("Slight snowfall", "Snow"),
+    73: ("Moderate snowfall", "Snow"),
+    75: ("Heavy snowfall", "Snow"),
+    77: ("Snow grains", "Snow"),
+    80: ("Slight rain showers", "Rain"),
+    81: ("Moderate rain showers", "Rain"),
+    82: ("Violent rain showers", "Rain"),
+    85: ("Slight snow showers", "Snow"),
+    86: ("Heavy snow showers", "Snow"),
+    95: ("Thunderstorm", "Thunderstorm"),
+    96: ("Thunderstorm with slight hail", "Thunderstorm"),
+    99: ("Thunderstorm with heavy hail", "Thunderstorm"),
+}
 TRIP_END_MEASURES = ("passenger_count", "trip_distance", "trip_duration_minutes", "fare_amount", "total_amount")
 
 
@@ -422,6 +463,40 @@ def build_fact_air_quality_hourly(readings: DataFrame) -> DataFrame:
     )
 
 
+def build_dim_weather_condition(session: SparkSession) -> DataFrame:
+    conditions = [(code, name, group, group not in DRY_CONDITION_GROUPS) for code, (name, group) in WEATHER_CONDITIONS.items()]
+    return session.createDataFrame(conditions, "WeatherCode int, Condition string, ConditionGroup string, IsPrecipitation boolean")
+
+
+def build_fact_weather_hourly(weather: DataFrame) -> DataFrame:
+    hourly = weather.groupBy("observed_date", "observed_hour").agg(
+        F.max("weather_code").alias("weather_code"),
+        F.avg("temperature_celsius").alias("temperature"),
+        F.avg("apparent_temperature_celsius").alias("apparent_temperature"),
+        F.avg("relative_humidity_percent").alias("humidity"),
+        F.sum("precipitation_millimetres").alias("precipitation"),
+        F.sum("snowfall_centimetres").alias("snowfall"),
+        F.avg("cloud_cover_percent").alias("cloud_cover"),
+        F.avg("wind_speed_kmh").alias("wind_speed"),
+        F.max("wind_gusts_kmh").alias("wind_gusts"),
+        F.avg("surface_pressure_hpa").alias("surface_pressure"),
+    )
+    return hourly.select(
+        date_key("observed_date").alias("DateKey"),
+        F.col("observed_hour").cast("int").alias("HourKey"),
+        F.col("weather_code").cast("int").alias("WeatherCode"),
+        _rounded(F.col("temperature"), "TemperatureCelsius"),
+        _rounded(F.col("apparent_temperature"), "ApparentTemperatureCelsius"),
+        _rounded(F.col("humidity"), "RelativeHumidityPercent"),
+        _rounded(F.col("precipitation"), "PrecipitationMillimetres"),
+        _rounded(F.col("snowfall"), "SnowfallCentimetres"),
+        _rounded(F.col("cloud_cover"), "CloudCoverPercent"),
+        _rounded(F.col("wind_speed"), "WindSpeedKmh"),
+        _rounded(F.col("wind_gusts"), "WindGustsKmh"),
+        _rounded(F.col("surface_pressure"), "SurfacePressureHpa"),
+    )
+
+
 def calendar_span(first_year: int, today: date) -> tuple:
     return (date(first_year, 1, 1), date(today.year, 12, 31))
 
@@ -464,6 +539,10 @@ GOLD_TABLES = {
     "DimPollutant": GoldTable(lambda inputs: build_dim_pollutant(inputs.silver(SILVER_AIR_QUALITY_SENSORS_TABLE))),
     "FactTaxiHourly": GoldTable(_fact_taxi_hourly, AppendRule("DateKey")),
     "FactAirQualityHourly": GoldTable(_fact_air_quality_hourly, AppendRule("DateKey", hour_column="HourKey")),
+    "DimWeatherCondition": GoldTable(lambda inputs: build_dim_weather_condition(inputs.session)),
+    "FactWeatherHourly": GoldTable(
+        lambda inputs: build_fact_weather_hourly(inputs.silver(SILVER_WEATHER_TABLE)), AppendRule("DateKey", hour_column="HourKey")
+    ),
 }
 
 

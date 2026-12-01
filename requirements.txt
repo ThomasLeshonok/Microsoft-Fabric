@@ -18,10 +18,7 @@ openaq>=0.3
 wbgapi>=1.0                 
 sdmx1>=2.16                  
 
-openmeteo-requests>=1.2
-requests-cache>=1.2
-retry-requests>=2.0
-influxdb-client>=1.44        
+psycopg[binary]==3.2.13
 
 great_expectations>=1.0       
 python-telegram-bot>=21.0     

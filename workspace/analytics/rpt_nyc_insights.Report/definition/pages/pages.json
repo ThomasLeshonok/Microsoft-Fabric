@@ -6,7 +6,8 @@
     "mobility_vs_air_quality",
     "time_of_day",
     "no2",
-    "economic_impact"
+    "economic_impact",
+    "weather"
   ],
   "activePageName": "mobility"
 }

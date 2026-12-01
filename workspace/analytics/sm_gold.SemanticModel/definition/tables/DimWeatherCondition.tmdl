@@ -1,0 +1,36 @@
+/// WMO weather codes from Open-Meteo, with their description and group; slices FactWeatherHourly.
+table DimWeatherCondition
+
+	column WeatherCode
+		dataType: int64
+		isHidden
+		isKey
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: WeatherCode
+
+	/// WMO description (Overcast, Slight rain, ...).
+	column Condition
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Condition
+
+	/// Clear, Cloudy, Fog, Drizzle, Rain, Snow or Thunderstorm.
+	column ConditionGroup
+		dataType: string
+		summarizeBy: none
+		sourceColumn: ConditionGroup
+
+	/// Drizzle, Rain, Snow or Thunderstorm.
+	column IsPrecipitation
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		summarizeBy: none
+		sourceColumn: IsPrecipitation
+
+	partition DimWeatherCondition = entity
+		mode: directLake
+		source
+			entityName: DimWeatherCondition
+			schemaName: dbo
+			expressionSource: DatabaseQuery

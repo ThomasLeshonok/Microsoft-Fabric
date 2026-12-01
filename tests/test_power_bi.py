@@ -124,6 +124,7 @@ def test_report_has_the_phase_4_dashboards_and_time_of_day(report_builder):
         "Time of Day",
         "NO2",
         "Economic Impact",
+        "Weather",
     ]
 
 
@@ -157,7 +158,7 @@ def test_no2_fields_only_on_no2_page(report_builder):
 def test_trip_pages_slice_by_trip_end(report_builder):
     slicers = {page.name: visual for page in report_builder.PAGES for visual in page.visuals if visual.name == "trip_end_slicer"}
 
-    assert set(slicers) == {"mobility", "mobility_vs_air_quality", "time_of_day"}
+    assert set(slicers) == {"mobility", "mobility_vs_air_quality", "time_of_day", "weather"}
     for visual in slicers.values():
         assert visual.objects["selection"] == report_builder.FORCED_SINGLE_SELECTION["selection"], "one trip end at a time"
         [default] = visual.objects["general"][0]["properties"]["filter"]["filter"]["Where"]

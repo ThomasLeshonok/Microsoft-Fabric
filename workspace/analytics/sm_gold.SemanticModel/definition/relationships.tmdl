@@ -57,3 +57,15 @@ relationship 242c8205-efd4-44f0-8b88-e3e4e5794c41
 relationship 2abdfe48-ea7f-489e-a543-2f58671fc651
 	fromColumn: FactAirQualityHourly.PollutantKey
 	toColumn: DimPollutant.PollutantKey
+
+relationship 4b43db36-10e1-4e06-aad4-c4edf517c753
+	fromColumn: FactWeatherHourly.DateKey
+	toColumn: DimDate.DateKey
+
+relationship ec8fc5cc-8efe-42e4-9217-0e64383865c5
+	fromColumn: FactWeatherHourly.HourKey
+	toColumn: DimHour.HourKey
+
+relationship 1f3b5d37-072e-4012-85d7-2edecaea55e2
+	fromColumn: FactWeatherHourly.WeatherCode
+	toColumn: DimWeatherCondition.WeatherCode

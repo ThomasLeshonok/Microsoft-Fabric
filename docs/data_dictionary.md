@@ -97,6 +97,32 @@ Only published values (`value` not null). Key: `indicator_id`, `country_iso3`, `
 | `decimals` | bigint | display decimals | `decimal` |
 | `ingested_at` | timestamp | load time | - |
 
+### `bronze_open_meteo_hourly`
+
+Written by `df_open_meteo_nyc` from `archive-api.open-meteo.com/v1/archive` (ERA5 / ERA5-Land reanalysis, `timezone=GMT`),
+one point: NYC City Hall (40.7143, -74.006). Only hours with a temperature (the last days are not published yet).
+Key: `latitude`, `longitude`, `time`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `latitude` | double | latitude of the reanalysis cell answering the request (40.738136) | `latitude` |
+| `longitude` | double | longitude of that cell (-74.04254) | `longitude` |
+| `time` | timestamp | hour start, UTC | `hourly.time` |
+| `temperature_2m` | double | air temperature at 2 m, °C | `hourly.temperature_2m` |
+| `apparent_temperature` | double | felt temperature (wind chill, humidity), °C | `hourly.apparent_temperature` |
+| `relative_humidity_2m` | double | relative humidity at 2 m, % | `hourly.relative_humidity_2m` |
+| `dew_point_2m` | double | dew point at 2 m, °C | `hourly.dew_point_2m` |
+| `precipitation` | double | rain, showers and snow as water in the preceding hour, mm | `hourly.precipitation` |
+| `rain` | double | rain in the preceding hour, mm | `hourly.rain` |
+| `snowfall` | double | snowfall in the preceding hour, cm | `hourly.snowfall` |
+| `cloud_cover` | double | total cloud cover, % | `hourly.cloud_cover` |
+| `wind_speed_10m` | double | wind speed at 10 m, km/h | `hourly.wind_speed_10m` |
+| `wind_direction_10m` | double | wind direction at 10 m, degrees | `hourly.wind_direction_10m` |
+| `wind_gusts_10m` | double | gusts at 10 m in the preceding hour, km/h | `hourly.wind_gusts_10m` |
+| `surface_pressure` | double | surface pressure, hPa | `hourly.surface_pressure` |
+| `weather_code` | bigint | WMO weather code | `hourly.weather_code` |
+| `ingested_at` | timestamp | load time | - |
+
 ### `bronze_openaq_locations`
 
 Written by `df_openaq_nyc` (or `nb_ingest_openaq`) from `/v3/locations` in the NYC bounding box. Key: `location_id`.
@@ -254,6 +280,35 @@ Dropped from bronze: `VendorID`, `RatecodeID`, `store_and_fwd_flag` and the fare
 | `period_start_date` | date | 1 January of `year` | derived |
 | `period_end_date` | date | 31 December of `year` | derived |
 
+### `silver_weather_hourly`
+
+`nb_silver_weather` from `bronze_open_meteo_hourly`. One row per point and UTC hour. Partitioned by `observed_year`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `latitude` | double | reanalysis cell latitude | `latitude` |
+| `longitude` | double | reanalysis cell longitude | `longitude` |
+| `observed_at_utc` | timestamp | hour start, UTC | `time` |
+| `observed_at` | timestamp | hour start, NYC wall clock; two rows share 01:00 when daylight saving time ends | `time` |
+| `observed_date` | date | NYC day | `observed_at` |
+| `observed_year` | smallint | year | `observed_date` |
+| `observed_month` | tinyint | month | `observed_date` |
+| `observed_hour` | tinyint | hour, 0 to 23, matches gold `HourKey` | `observed_at` |
+| `observed_day_of_week` | tinyint | 1 = Monday | `observed_date` |
+| `temperature_celsius` | double | air temperature at 2 m, °C | `temperature_2m` |
+| `apparent_temperature_celsius` | double | felt temperature (wind chill, humidity), °C | `apparent_temperature` |
+| `relative_humidity_percent` | double | relative humidity at 2 m, % | `relative_humidity_2m` |
+| `dew_point_celsius` | double | dew point at 2 m, °C | `dew_point_2m` |
+| `precipitation_millimetres` | double | rain, showers and snow as water in the preceding hour, mm | `precipitation` |
+| `rain_millimetres` | double | rain in the preceding hour, mm | `rain` |
+| `snowfall_centimetres` | double | snowfall in the preceding hour, cm | `snowfall` |
+| `cloud_cover_percent` | double | total cloud cover, % | `cloud_cover` |
+| `wind_speed_kmh` | double | wind speed at 10 m, km/h | `wind_speed_10m` |
+| `wind_direction_degrees` | double | wind direction at 10 m, degrees | `wind_direction_10m` |
+| `wind_gusts_kmh` | double | gusts at 10 m in the preceding hour, km/h | `wind_gusts_10m` |
+| `surface_pressure_hpa` | double | surface pressure, hPa | `surface_pressure` |
+| `weather_code` | tinyint | WMO weather code, one of `WMO_WEATHER_CODES` | `weather_code` |
+
 ### `silver_air_quality_sensors`
 
 `nb_silver_air_quality` from `bronze_openaq_sensors` joined to `bronze_openaq_locations`. One row per sensor inside a
@@ -340,6 +395,8 @@ schema* in the [README](../README.md#gold-star-schema-wh_gold).
 | `FactTaxiHourly` | day, hour, zone and trip end | `silver_taxi_trips` |
 | `FactAirQualityDaily` | day, zone and pollutant | `silver_air_quality_daily` |
 | `FactAirQualityHourly` | day, hour, zone and pollutant | `silver_air_quality_hourly` |
+| `DimWeatherCondition` | WMO weather code | `WEATHER_CONDITIONS` |
+| `FactWeatherHourly` | day and hour, city-wide | `silver_weather_hourly` |
 
 ### `DimDate`
 
@@ -479,3 +536,54 @@ Settled hours only: hours that started at least `air_quality_settle_hours` (defa
 | `SensorCount` | bigint | sensors reporting | distinct `sensor_id` |
 | `AvgValue` | double | mean of the sensors' hourly values | `value` |
 | `MaxValue` | double | highest hourly value | `value` |
+
+### `DimWeatherCondition`
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `WeatherCode` | int | WMO weather code | `WEATHER_CONDITIONS` |
+| `Condition` | string | WMO description, `Overcast`, `Slight rain`, ... | `WEATHER_CONDITIONS` |
+| `ConditionGroup` | string | `Clear`, `Cloudy`, `Fog`, `Drizzle`, `Rain`, `Snow` or `Thunderstorm` | `WEATHER_CONDITIONS` |
+| `IsPrecipitation` | boolean | every group but `Clear`, `Cloudy` and `Fog` | `DRY_CONDITION_GROUPS` |
+
+### `FactWeatherHourly`
+
+Open-Meteo weather at NYC City Hall, no `ZoneKey`. The hour repeated when daylight saving time ends holds both UTC hours.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `DateKey` | int | day | `observed_date` |
+| `HourKey` | int | hour, NYC wall clock | `observed_hour` |
+| `WeatherCode` | int | WMO code, the highest of the hour | `weather_code` |
+| `TemperatureCelsius` | double | mean temperature, °C | `temperature_celsius` |
+| `ApparentTemperatureCelsius` | double | mean felt temperature, °C | `apparent_temperature_celsius` |
+| `RelativeHumidityPercent` | double | mean relative humidity, % | `relative_humidity_percent` |
+| `PrecipitationMillimetres` | double | precipitation, mm | sum of `precipitation_millimetres` |
+| `SnowfallCentimetres` | double | snowfall, cm | sum of `snowfall_centimetres` |
+| `CloudCoverPercent` | double | mean cloud cover, % | `cloud_cover_percent` |
+| `WindSpeedKmh` | double | mean wind speed, km/h | `wind_speed_kmh` |
+| `WindGustsKmh` | double | highest gust, km/h | `wind_gusts_kmh` |
+| `SurfacePressureHpa` | double | mean surface pressure, hPa | `surface_pressure_hpa` |
+
+## Neon Postgres (`nyc_analytics`)
+
+Written by `external/weather_exporter` from `enriched_weather.sql` on `wh_gold`. Table `nyc_weather_hourly`, one row
+per hour, primary key `time` (`timestamptz`, UTC hour start). Tags are `text` columns the dashboard filters on, fields
+are `integer` (`weather_code`, `trips`, `hour_of_day`) or `double precision` columns; a value missing from gold is
+`NULL`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `condition_group` | text | `Clear` ... `Thunderstorm` | `DimWeatherCondition.ConditionGroup` |
+| `temperature_band` | text | `freezing` <0, `cold` <10, `mild` <20, `warm` <27, `hot` (°C) | `TemperatureCelsius` |
+| `wind_band` | text | Beaufort groups: `calm` <2, `light` <20, `moderate` <39, `strong` <62, `gale` (km/h) | `WindSpeedKmh` |
+| `is_precipitating` | text | `true` or `false` | `DimWeatherCondition.IsPrecipitation` |
+| `day_part` | text | `Night`, `Morning rush`, `Midday`, `Evening rush`, `Evening` | `DimHour.DayPart` |
+| `weather_code` | integer | WMO code | `WeatherCode` |
+| `temperature_celsius`, `apparent_temperature_celsius`, `relative_humidity_percent`, `precipitation_millimetres`, `snowfall_centimetres`, `cloud_cover_percent`, `wind_speed_kmh`, `wind_gusts_kmh`, `surface_pressure_hpa` | double precision | the `FactWeatherHourly` measures | `FactWeatherHourly` |
+| `trips` | integer | taxi pickups in the hour, every zone | `FactTaxiHourly`, `TripEnd = Pickup` |
+| `pm25`, `no2`, `o3` | double precision | mean hourly concentration weighted by `SensorCount` | `FactAirQualityHourly` |
+| `hour_of_day` | integer | `HourKey` | `HourKey` |
+| `heat_index_celsius` | double precision | NWS Rothfusz heat index, only above 27 °C | temperature, humidity |
+| `wind_chill_celsius` | double precision | wind chill, only below 10 °C and above 4.8 km/h | temperature, wind speed |
+| `trips_vs_hour_norm` | double precision | `trips` divided by the median `trips` of the same weekday and hour in the previous 8 weeks (at least 4 of them) | `trips` |

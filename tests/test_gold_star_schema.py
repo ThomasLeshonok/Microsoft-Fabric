@@ -26,6 +26,12 @@ HOURLY_READINGS_SCHEMA = (
 SENSORS_SCHEMA = "sensor_id int, parameter_name string, parameter_units string, parameter_display_name string"
 INDICATORS_SCHEMA = "indicator_id string, country_iso3 string, country_name string, year int, value double"
 SILVER_HOURLY_READINGS_SCHEMA = f"{HOURLY_READINGS_SCHEMA}, measured_at_utc timestamp"
+WEATHER_SCHEMA = (
+    "observed_date date, observed_hour tinyint, weather_code tinyint, temperature_celsius double, "
+    "apparent_temperature_celsius double, relative_humidity_percent double, precipitation_millimetres double, "
+    "snowfall_centimetres double, cloud_cover_percent double, wind_speed_kmh double, wind_gusts_kmh double, "
+    "surface_pressure_hpa double"
+)
 SETTLED_BEFORE = datetime(2026, 11, 16, 10)
 
 
@@ -83,6 +89,7 @@ def gold_inputs(gold, spark, calendar, zones_frame, rates_frame):
         "SILVER_AIR_QUALITY_SENSORS_TABLE": spark.createDataFrame([], SENSORS_SCHEMA),
         "SILVER_EXCHANGE_RATES_TABLE": rates_frame,
         "SILVER_INDICATORS_TABLE": spark.createDataFrame([], INDICATORS_SCHEMA),
+        "SILVER_WEATHER_TABLE": spark.createDataFrame([], WEATHER_SCHEMA),
     }
     for constant, frame in silver_tables.items():
         frame.createOrReplaceTempView(gold[constant])
@@ -272,6 +279,51 @@ def test_pollutant_keys_cover_every_pollutant_silver_supports(gold):
     assert list(gold["POLLUTANT_KEYS"].values()) == list(range(1, len(gold["POLLUTANT_KEYS"]) + 1))
 
 
+def test_weather_conditions_cover_every_wmo_code_silver_accepts(gold):
+    silver = load(("nb_silver_delta_tables", slice(None)), ("nb_silver_weather", DEFINITION_CELLS))
+
+    assert tuple(gold["WEATHER_CONDITIONS"]) == silver["WMO_WEATHER_CODES"]
+
+
+def test_dim_weather_condition_groups_codes_and_flags_precipitation(gold, spark):
+    conditions = {row["WeatherCode"]: row for row in rows(gold["build_dim_weather_condition"](spark), "WeatherCode")}
+
+    assert conditions[3] == {"WeatherCode": 3, "Condition": "Overcast", "ConditionGroup": "Cloudy", "IsPrecipitation": False}
+    assert conditions[48]["IsPrecipitation"] is False
+    assert conditions[56] == {"WeatherCode": 56, "Condition": "Light freezing drizzle", "ConditionGroup": "Drizzle", "IsPrecipitation": True}
+    assert conditions[86]["ConditionGroup"] == "Snow" and conditions[99]["ConditionGroup"] == "Thunderstorm"
+    assert {row["ConditionGroup"] for row in conditions.values()} == {"Clear", "Cloudy", "Fog", "Drizzle", "Rain", "Snow", "Thunderstorm"}
+
+
+def weather_hour(hour, code, temperature, precipitation, gusts):
+    return (MONDAY, hour, code, temperature, temperature - 3, 80.0, precipitation, 0.0, 100.0, 12.0, gusts, 1010.0)
+
+
+def test_fact_weather_hourly_keys_each_wall_clock_hour_and_merges_the_repeated_dst_hour(gold, spark):
+    weather = spark.createDataFrame(
+        [weather_hour(1, 61, 8.0, 0.4, 30.0), weather_hour(1, 3, 9.0, 0.2, 35.0), weather_hour(2, 0, 7.0, 0.0, 20.0)],
+        WEATHER_SCHEMA,
+    )
+
+    fact = rows(gold["build_fact_weather_hourly"](weather), "HourKey")
+
+    assert fact[0] == {
+        "DateKey": 20261116,
+        "HourKey": 1,
+        "WeatherCode": 61,
+        "TemperatureCelsius": 8.5,
+        "ApparentTemperatureCelsius": 5.5,
+        "RelativeHumidityPercent": 80.0,
+        "PrecipitationMillimetres": 0.6,
+        "SnowfallCentimetres": 0.0,
+        "CloudCoverPercent": 100.0,
+        "WindSpeedKmh": 12.0,
+        "WindGustsKmh": 35.0,
+        "SurfacePressureHpa": 1010.0,
+    }
+    assert (fact[1]["HourKey"], fact[1]["WeatherCode"], fact[1]["PrecipitationMillimetres"]) == (2, 0, 0.0)
+
+
 def test_air_quality_fact_gives_a_pollutant_without_key_the_unknown_key(gold, spark):
     readings = spark.createDataFrame([(1, 161, "bc", "µg/m³", MONDAY, 8, 1.0)], HOURLY_READINGS_SCHEMA)
 
@@ -373,7 +425,7 @@ def test_dim_fx_keys_each_rate_by_day(gold, spark):
     ]
 
 
-def test_star_schema_has_the_eleven_gold_tables(gold, spark):
+def test_star_schema_has_the_thirteen_gold_tables(gold, spark):
     inputs = gold_inputs(gold, spark, (MONDAY, MONDAY), zones(spark), rates(spark))
 
     tables = gold["build_tables"](gold["GOLD_TABLES"], inputs)
@@ -390,6 +442,8 @@ def test_star_schema_has_the_eleven_gold_tables(gold, spark):
         "DimPollutant",
         "FactTaxiHourly",
         "FactAirQualityHourly",
+        "DimWeatherCondition",
+        "FactWeatherHourly",
     ]
     assert {name: table.count() for name, table in tables.items()} == {
         "DimDate": 1,
@@ -403,6 +457,8 @@ def test_star_schema_has_the_eleven_gold_tables(gold, spark):
         "DimPollutant": 11,
         "FactTaxiHourly": 0,
         "FactAirQualityHourly": 0,
+        "DimWeatherCondition": 28,
+        "FactWeatherHourly": 0,
     }
 
 

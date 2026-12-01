@@ -3,7 +3,7 @@
   "metadata": {
     "type": "Lakehouse",
     "displayName": "lh_silver",
-    "description": "Silver layer: cleaned, deduplicated Delta tables with a fixed schema (silver_taxi_trips, silver_air_quality_hourly, silver_air_quality_daily, silver_air_quality_sensors, silver_worldbank_indicators, silver_ecb_exchange_rates)."
+    "description": "Silver layer: cleaned, deduplicated Delta tables with a fixed schema (silver_taxi_trips, silver_air_quality_hourly, silver_air_quality_daily, silver_air_quality_sensors, silver_worldbank_indicators, silver_ecb_exchange_rates, silver_weather_hourly)."
   },
   "config": {
     "version": "2.0",

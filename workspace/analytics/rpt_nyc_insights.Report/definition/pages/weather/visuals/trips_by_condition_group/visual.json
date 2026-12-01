@@ -1,0 +1,78 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.0.0/schema.json",
+  "name": "trips_by_condition_group",
+  "position": {
+    "x": 16,
+    "y": 112,
+    "z": 5,
+    "width": 1248,
+    "height": 280,
+    "tabOrder": 5
+  },
+  "visual": {
+    "visualType": "clusteredColumnChart",
+    "query": {
+      "queryState": {
+        "Category": {
+          "projections": [
+            {
+              "field": {
+                "Column": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "DimWeatherCondition"
+                    }
+                  },
+                  "Property": "ConditionGroup"
+                }
+              },
+              "queryRef": "DimWeatherCondition.ConditionGroup",
+              "nativeQueryRef": "ConditionGroup"
+            }
+          ]
+        },
+        "Y": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "FactWeatherHourly"
+                    }
+                  },
+                  "Property": "Trips per Weather Hour"
+                }
+              },
+              "queryRef": "FactWeatherHourly.Trips per Weather Hour",
+              "nativeQueryRef": "Trips per Weather Hour"
+            }
+          ]
+        }
+      }
+    },
+    "visualContainerObjects": {
+      "title": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Trips per hour by weather condition (weather data by Open-Meteo.com, CC BY 4.0)'"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

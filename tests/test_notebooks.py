@@ -846,6 +846,7 @@ def test_openaq_dataflow_appends_only_missing_rows():
     [
         ("df_ecb_exchange_rates.Dataflow", "bronze_ecb_exchange_rates", '{"key", "time_period"}'),
         ("df_worldbank_indicators.Dataflow", "bronze_worldbank_indicators", '{"indicator_id", "country_iso3", "period"}'),
+        ("df_open_meteo_nyc.Dataflow", "bronze_open_meteo_hourly", '{"latitude", "longitude", "time"}'),
     ],
 )
 def test_reference_dataflows_append_only_missing_keys(dataflow, query, key):
@@ -874,6 +875,18 @@ def test_worldbank_dataflow_waits_for_published_values():
     mashup = (item_folder("df_worldbank_indicators.Dataflow") / "mashup.pq").read_text(encoding="utf-8")
     assert "Published = Table.SelectRows(Typed, each [value] <> null)" in mashup
     assert "Table.NestedJoin(Published, Key," in mashup
+
+
+def test_open_meteo_dataflow_requests_gmt_year_windows_from_latest_time():
+    from notebook_loader import item_folder
+
+    mashup = (item_folder("df_open_meteo_nyc.Dataflow") / "mashup.pq").read_text(encoding="utf-8")
+    assert "ScopeStart = #date(2016, 3, 1)" in mashup
+    assert "LastDay = Date.AddDays(Date.From(DateTimeZone.UtcNow()), -2)" in mashup
+    assert "List.Max(Existing[time])" in mashup and "Date.AddYears(_, 1)" in mashup
+    assert 'timezone = "GMT"' in mashup and "Table.FromColumns(" in mashup
+    assert 'Headers = [#"Accept-Encoding" = "identity"' in mashup, "the Fabric mashup engine fails on Open-Meteo's compressed responses"
+    assert "Published = Table.SelectRows(Typed, each [temperature_2m] <> null)" in mashup
 
 
 def test_openaq_dataflow_retries_server_errors_without_cache():

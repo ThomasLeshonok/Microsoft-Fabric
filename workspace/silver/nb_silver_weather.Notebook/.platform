@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_silver_weather",
+    "description": "Cleans bronze Open-Meteo hourly weather: renames variables with units, adds UTC and NYC wall-clock time attributes, drops out-of-range readings, keeps the latest ingestion per point and hour. Writes silver_weather_hourly."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "20ef09c1-7206-4e04-9d1d-961a05bad687"
+  }
+}

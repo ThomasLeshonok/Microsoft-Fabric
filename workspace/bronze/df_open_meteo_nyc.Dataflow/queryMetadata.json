@@ -1,0 +1,35 @@
+{
+  "formatVersion": "202502",
+  "computeEngineSettings": {},
+  "name": "df_open_meteo_nyc",
+  "queryGroups": [],
+  "documentLocale": "en-US",
+  "queriesMetadata": {
+    "bronze_open_meteo_hourly": {
+      "queryId": "7d55abea-d19e-49ac-a52c-e5d4bcd56949",
+      "queryName": "bronze_open_meteo_hourly",
+      "loadEnabled": true
+    },
+    "bronze_open_meteo_hourly_DataDestination": {
+      "queryId": "5690b11e-bfc9-4153-b8e9-6d58573cab9b",
+      "queryName": "bronze_open_meteo_hourly_DataDestination",
+      "isHidden": true,
+      "loadEnabled": false
+    }
+  },
+  "fastCombine": true,
+  "allowNativeQueries": true,
+  "skipAutomaticTypeAndHeaderDetection": false,
+  "connections": [
+    {
+      "path": "https://archive-api.open-meteo.com/",
+      "kind": "Web",
+      "connectionId": "{\"ClusterId\":\"14001473-0fcc-4681-805a-613e797fe1c6\",\"DatasourceId\":\"e585ad31-608e-4f45-8ac6-02dc76461f88\"}"
+    },
+    {
+      "path": "Lakehouse",
+      "kind": "Lakehouse",
+      "connectionId": "{\"ClusterId\":\"14001473-0fcc-4681-805a-613e797fe1c6\",\"DatasourceId\":\"e18af9e6-b77c-4552-931a-9cb980c2c3d2\"}"
+    }
+  ]
+}

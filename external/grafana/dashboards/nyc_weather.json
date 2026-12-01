@@ -1,0 +1,667 @@
+{
+  "uid": "nyc-weather",
+  "title": "NYC weather, taxis and air quality",
+  "tags": [
+    "nyc",
+    "weather",
+    "fabric"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1y",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "condition_group",
+        "label": "Condition",
+        "query": "Clear,Cloudy,Fog,Drizzle,Rain,Snow,Thunderstorm",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "Clear",
+            "value": "Clear",
+            "selected": false
+          },
+          {
+            "text": "Cloudy",
+            "value": "Cloudy",
+            "selected": false
+          },
+          {
+            "text": "Fog",
+            "value": "Fog",
+            "selected": false
+          },
+          {
+            "text": "Drizzle",
+            "value": "Drizzle",
+            "selected": false
+          },
+          {
+            "text": "Rain",
+            "value": "Rain",
+            "selected": false
+          },
+          {
+            "text": "Snow",
+            "value": "Snow",
+            "selected": false
+          },
+          {
+            "text": "Thunderstorm",
+            "value": "Thunderstorm",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "type": "custom",
+        "name": "temperature_band",
+        "label": "Temperature band",
+        "query": "freezing,cold,mild,warm,hot",
+        "multi": true,
+        "includeAll": true,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "options": [
+          {
+            "text": "All",
+            "value": "$__all",
+            "selected": true
+          },
+          {
+            "text": "freezing",
+            "value": "freezing",
+            "selected": false
+          },
+          {
+            "text": "cold",
+            "value": "cold",
+            "selected": false
+          },
+          {
+            "text": "mild",
+            "value": "mild",
+            "selected": false
+          },
+          {
+            "text": "warm",
+            "value": "warm",
+            "selected": false
+          },
+          {
+            "text": "hot",
+            "value": "hot",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Hourly weather at New York City Hall with city-wide taxi pickups and PM2.5, NO2, O3 from `wh_gold`, exported by `external/weather_exporter` to Neon Postgres. Times are UTC hour starts. [Weather data by Open-Meteo.com](https://open-meteo.com/) (ERA5 reanalysis, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))."
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Latest temperature",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT time, temperature_celsius FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) ORDER BY time DESC LIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Precipitation, latest 24 h of data",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT SUM(precipitation_millimetres) AS precipitation FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) AND time > (SELECT MAX(time) FROM nyc_weather_hourly WHERE $__timeFilter(time)) - INTERVAL '24 hours'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "lengthmm",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Rainy hours share",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT AVG(CASE WHEN is_precipitating = 'true' THEN 100.0 ELSE 0.0 END) AS rainy_hours FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Trips per hour, rain vs dry",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 3,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT AVG(CASE WHEN is_precipitating = 'true' THEN trips END) AS rain, AVG(CASE WHEN is_precipitating = 'false' THEN trips END) AS dry FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) AND trips IS NOT NULL"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Temperature and precipitation",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), AVG(temperature_celsius) AS temperature, AVG(apparent_temperature_celsius) AS apparent_temperature, SUM(precipitation_millimetres) AS precipitation FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "celsius"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "precipitation"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 60
+              },
+              {
+                "id": "unit",
+                "value": "lengthmm"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Taxi pickups per hour and precipitation",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), AVG(trips) AS trips_per_hour, SUM(precipitation_millimetres) AS precipitation FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "precipitation"
+            },
+            "properties": [
+              {
+                "id": "custom.drawStyle",
+                "value": "bars"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 60
+              },
+              {
+                "id": "unit",
+                "value": "lengthmm"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "description": "Taxi data lags about two months behind the weather."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "PM2.5 and NO2 against wind speed",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT $__timeGroupAlias(time, $__interval), AVG(pm25) AS pm25, AVG(no2) AS no2, AVG(wind_speed_kmh) AS wind_speed FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pm25"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "conμgm3"
+              },
+              {
+                "id": "displayName",
+                "value": "PM2.5"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "no2"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "ppm"
+              },
+              {
+                "id": "displayName",
+                "value": "NO2"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wind_speed"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "velocitykmh"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "type": "barchart",
+      "title": "Trips vs hour norm by condition",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT condition_group, AVG(trips_vs_hour_norm) AS trips_vs_norm FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) AND trips_vs_hour_norm IS NOT NULL GROUP BY condition_group ORDER BY trips_vs_norm DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "condition_group",
+        "orientation": "horizontal",
+        "showValue": "auto"
+      },
+      "description": "Pickups divided by the median of the same weekday and hour over the previous 8 weeks; 100% is a typical hour."
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Trips per hour: hour of day x temperature band",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT hour_of_day, AVG(CASE WHEN temperature_band = 'freezing' THEN trips END) AS freezing, AVG(CASE WHEN temperature_band = 'cold' THEN trips END) AS cold, AVG(CASE WHEN temperature_band = 'mild' THEN trips END) AS mild, AVG(CASE WHEN temperature_band = 'warm' THEN trips END) AS warm, AVG(CASE WHEN temperature_band = 'hot' THEN trips END) AS hot FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) AND trips IS NOT NULL GROUP BY hour_of_day ORDER BY hour_of_day"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "continuous-YlRd"
+          },
+          "custom": {
+            "cellOptions": {
+              "type": "color-background",
+              "mode": "gradient"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hour_of_day"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Hour"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {},
+      "description": "Heatmap of mean pickups per hour; blank cells had no hour in that band."
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Top 20 hours by precipitation",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "nyc-postgres"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "nyc-postgres"
+          },
+          "rawQuery": true,
+          "editorMode": "code",
+          "format": "table",
+          "rawSql": "SELECT time, condition_group, precipitation_millimetres, snowfall_centimetres, trips, pm25 FROM nyc_weather_hourly WHERE $__timeFilter(time) AND condition_group IN (${condition_group:singlequote}) AND temperature_band IN (${temperature_band:singlequote}) ORDER BY precipitation_millimetres DESC LIMIT 20"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {}
+    }
+  ]
+}

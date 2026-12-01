@@ -14,6 +14,8 @@ TAXI = "FactTaxiDaily"
 AIR = "FactAirQualityDaily"
 TAXI_HOURLY = "FactTaxiHourly"
 AIR_HOURLY = "FactAirQualityHourly"
+WEATHER = "FactWeatherHourly"
+WEATHER_CONDITION = "DimWeatherCondition"
 HOUR = "DimHour"
 TRIP_END = "DimTripEnd"
 POLLUTANT = "DimPollutant"
@@ -362,7 +364,35 @@ ECONOMY = Page(
     ),
 )
 
-PAGES = (MOBILITY, AIR_QUALITY, CORRELATION, TIME_OF_DAY, NO2, ECONOMY)
+WEATHER_PAGE = Page(
+    "weather",
+    "Weather",
+    (
+        *TRIP_SLICERS,
+        card("trips_per_hour_rain", measure(WEATHER, "Trips per Hour (Rain)"), (644, 16, 302, 80)),
+        card("trips_per_hour_dry", measure(WEATHER, "Trips per Hour (Dry)"), (962, 16, 302, 80)),
+        Visual(
+            "trips_by_condition_group",
+            "clusteredColumnChart",
+            "Trips per hour by weather condition (weather data by Open-Meteo.com, CC BY 4.0)",
+            (16, 112, 1248, 280),
+            {"Category": (column(WEATHER_CONDITION, "ConditionGroup"),), "Y": (measure(WEATHER, "Trips per Weather Hour"),)},
+        ),
+        Visual(
+            "pm25_vs_wind_speed",
+            "scatterChart",
+            "Each day: wind speed vs PM2.5",
+            (16, 408, 1248, 296),
+            {
+                "Category": (column(DATE, "Date"),),
+                "X": (measure(WEATHER, "Avg Wind Speed (km/h)"),),
+                "Y": (measure(AIR_HOURLY, "Hourly PM2.5 (µg/m³)"),),
+            },
+        ),
+    ),
+)
+
+PAGES = (MOBILITY, AIR_QUALITY, CORRELATION, TIME_OF_DAY, NO2, ECONOMY, WEATHER_PAGE)
 
 
 def field_expression(reference: Field) -> dict:

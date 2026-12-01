@@ -14,8 +14,11 @@ TAXI = "FactTaxiDaily"
 AIR = "FactAirQualityDaily"
 TAXI_HOURLY = "FactTaxiHourly"
 AIR_HOURLY = "FactAirQualityHourly"
+WEATHER = "FactWeatherHourly"
+WEATHER_CONDITION = "DimWeatherCondition"
 HOUR = "DimHour"
 TRIP_END = "DimTripEnd"
+POLLUTANT = "DimPollutant"
 DATE = "DimDate"
 ZONE = "DimZone"
 FX = "DimFX"
@@ -117,11 +120,13 @@ MOBILITY = Page(
     "mobility",
     "Mobility",
     (
-        *TRIP_SLICERS,
-        card("trips", measure(TAXI, "Trips"), (644, 16, 143, 80)),
-        card("trips_per_day", measure(TAXI, "Trips per Day"), (803, 16, 143, 80)),
-        card("avg_fare", measure(TAXI, "Avg Fare USD"), (962, 16, 143, 80)),
-        card("trips_yoy", measure(TAXI, "Trips YoY %"), (1121, 16, 143, 80)),
+        date_slicer((16, 16, 260, 80)),
+        borough_slicer((292, 16, 160, 80)),
+        trip_end_slicer((468, 16, 145, 80)),
+        card("trips", measure(TAXI, "Trips"), (632, 16, 143, 80)),
+        card("trips_per_day", measure(TAXI, "Trips per Day"), (787, 16, 143, 80)),
+        card("avg_fare", measure(TAXI, "Avg Fare USD"), (939, 16, 170, 80)),
+        card("trips_yoy", measure(TAXI, "Trips YoY %"), (1121, 16, 155, 80)),
         Visual(
             "trips_by_day",
             "lineChart",
@@ -231,7 +236,7 @@ CORRELATION = Page(
             (552, 408, 712, 296),
             {
                 "Rows": (column(ZONE, "Zone"),),
-                "Columns": (column(AIR_HOURLY, "Pollutant"),),
+                "Columns": (column(POLLUTANT, "Pollutant"),),
                 "Values": (measure(TAXI_HOURLY, "Trips vs Pollution Correlation"),),
             },
         ),
@@ -274,7 +279,7 @@ TIME_OF_DAY = Page(
             (858, 408, 406, 296),
             {
                 "Rows": (column(HOUR, "DayPart"),),
-                "Columns": (column(AIR_HOURLY, "Pollutant"),),
+                "Columns": (column(POLLUTANT, "Pollutant"),),
                 "Values": (measure(TAXI_HOURLY, "Trips vs Pollution Correlation"),),
             },
         ),
@@ -319,7 +324,7 @@ ECONOMY = Page(
         card("revenue_eur", measure(TAXI, "Revenue EUR"), (528, 16, 180, 80)),
         card("avg_revenue_per_trip_eur", measure(TAXI, "Avg Revenue per Trip EUR"), (724, 16, 180, 80)),
         card("avg_usd_per_eur", measure(FX, "Avg USD per EUR"), (920, 16, 160, 80), EXCHANGE_RATE_LABELS),
-        card("fx_effect", measure(TAXI, "FX Effect EUR"), (1096, 16, 168, 80)),
+        card("fx_effect", measure(TAXI, "FX Effect EUR"), (1096, 16, 173, 80)),
         Visual(
             "revenue_usd_vs_eur",
             "lineChart",
@@ -361,7 +366,35 @@ ECONOMY = Page(
     ),
 )
 
-PAGES = (MOBILITY, AIR_QUALITY, CORRELATION, TIME_OF_DAY, NO2, ECONOMY)
+WEATHER_PAGE = Page(
+    "weather",
+    "Weather",
+    (
+        *TRIP_SLICERS,
+        card("trips_per_hour_rain", measure(WEATHER, "Trips per Hour (Rain)"), (644, 16, 302, 80)),
+        card("trips_per_hour_dry", measure(WEATHER, "Trips per Hour (Dry)"), (962, 16, 302, 80)),
+        Visual(
+            "trips_by_condition_group",
+            "clusteredColumnChart",
+            "Trips per hour by weather condition (weather data by Open-Meteo.com, CC BY 4.0)",
+            (16, 112, 1248, 280),
+            {"Category": (column(WEATHER_CONDITION, "ConditionGroup"),), "Y": (measure(WEATHER, "Trips per Weather Hour"),)},
+        ),
+        Visual(
+            "pm25_vs_wind_speed",
+            "scatterChart",
+            "Each day: wind speed vs PM2.5",
+            (16, 408, 1248, 296),
+            {
+                "Category": (column(DATE, "Date"),),
+                "X": (measure(WEATHER, "Avg Wind Speed (km/h)"),),
+                "Y": (measure(AIR_HOURLY, "Hourly PM2.5 (µg/m³)"),),
+            },
+        ),
+    ),
+)
+
+PAGES = (MOBILITY, AIR_QUALITY, CORRELATION, TIME_OF_DAY, NO2, ECONOMY, WEATHER_PAGE)
 
 
 def field_expression(reference: Field) -> dict:

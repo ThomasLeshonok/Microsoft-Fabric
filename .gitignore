@@ -8,3 +8,5 @@ __pycache__/
 /openaq_local_output/
 /task.md
 /fix_plan.md
+/integration_plan.md
+/.claude

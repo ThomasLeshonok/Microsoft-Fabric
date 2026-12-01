@@ -11,17 +11,17 @@ table FactAirQualityDaily
 		displayFolder: Air Quality
 
 	/// Mean daily PM2.5 weighted by reporting sensors.
-	measure 'PM2.5 (µg/m³)' = CALCULATE ( [Avg Concentration], FactAirQualityDaily[Pollutant] = "pm25" )
+	measure 'PM2.5 (µg/m³)' = CALCULATE ( [Avg Concentration], DimPollutant[Pollutant] = "pm25" )
 		formatString: #,0.0
 		displayFolder: Air Quality
 
 	/// Mean daily NO2 weighted by reporting sensors; blank while no NO2 sensors report.
-	measure 'NO2 (ppm)' = CALCULATE ( [Avg Concentration], FactAirQualityDaily[Pollutant] = "no2" )
+	measure 'NO2 (ppm)' = CALCULATE ( [Avg Concentration], DimPollutant[Pollutant] = "no2" )
 		formatString: #,0.000
 		displayFolder: Air Quality
 
 	/// Highest PM2.5 sensor maximum in context.
-	measure 'Peak PM2.5 (µg/m³)' = CALCULATE ( MAX ( FactAirQualityDaily[MaxValue] ), FactAirQualityDaily[Pollutant] = "pm25" )
+	measure 'Peak PM2.5 (µg/m³)' = CALCULATE ( MAX ( FactAirQualityDaily[MaxValue] ), DimPollutant[Pollutant] = "pm25" )
 		formatString: #,0.0
 		displayFolder: Air Quality
 
@@ -67,17 +67,12 @@ table FactAirQualityDaily
 		summarizeBy: none
 		sourceColumn: ZoneKey
 
-	/// OpenAQ parameter (pm25, no2, ...).
-	column Pollutant
-		dataType: string
+	column PollutantKey
+		dataType: int64
+		isHidden
+		formatString: 0
 		summarizeBy: none
-		sourceColumn: Pollutant
-
-	/// Unit of the pollutant's values (µg/m³, ppm).
-	column Unit
-		dataType: string
-		summarizeBy: none
-		sourceColumn: Unit
+		sourceColumn: PollutantKey
 
 	column SensorCount
 		dataType: int64

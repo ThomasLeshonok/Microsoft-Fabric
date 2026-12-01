@@ -13,6 +13,7 @@ INCREMENTAL_PIPELINES = {
     "pl_silver_taxi_trips": "nb_silver_taxi_trips",
     "pl_silver_ecb_exchange_rates": "nb_silver_ecb_exchange_rates",
     "pl_silver_worldbank_indicators": "nb_silver_worldbank_indicators",
+    "pl_silver_weather": "nb_silver_weather",
 }
 REBUILT_NOTEBOOKS = {
     "nb_silver_taxi_zones",
@@ -20,6 +21,7 @@ REBUILT_NOTEBOOKS = {
     "nb_silver_taxi_trips",
     "nb_silver_ecb_exchange_rates",
     "nb_silver_worldbank_indicators",
+    "nb_silver_weather",
 }
 
 

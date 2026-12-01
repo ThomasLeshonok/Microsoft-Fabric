@@ -1,0 +1,35 @@
+/// OpenAQ pollutants; slices the air quality facts. Each pollutant has one unit, so concentrations compare only within one pollutant. PollutantKey -1 holds readings of a pollutant without a key.
+table DimPollutant
+
+	column PollutantKey
+		dataType: int64
+		isHidden
+		isKey
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: PollutantKey
+
+	/// OpenAQ parameter (pm25, no2, ...).
+	column Pollutant
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Pollutant
+
+	/// OpenAQ display name (PM2.5, NO2, ...).
+	column DisplayName
+		dataType: string
+		summarizeBy: none
+		sourceColumn: DisplayName
+
+	/// Unit of the pollutant's values (µg/m³, ppm).
+	column Unit
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Unit
+
+	partition DimPollutant = entity
+		mode: directLake
+		source
+			entityName: DimPollutant
+			schemaName: dbo
+			expressionSource: DatabaseQuery

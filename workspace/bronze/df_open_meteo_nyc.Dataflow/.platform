@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Dataflow",
+    "displayName": "df_open_meteo_nyc",
+    "description": "Open-Meteo ERA5 hourly weather at NYC City Hall (GMT, one-year windows from 2016-03-01 or the latest time in bronze) appended as bronze_open_meteo_hourly. Schedule daily."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "a94cf602-1f75-4e9a-be46-a7672d85f1fc"
+  }
+}

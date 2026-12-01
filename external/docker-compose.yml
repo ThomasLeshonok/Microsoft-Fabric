@@ -1,0 +1,7 @@
+services:
+  weather_exporter:
+    build:
+      context: .
+      dockerfile: weather_exporter/Dockerfile
+    env_file: .env
+    restart: unless-stopped

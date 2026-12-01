@@ -38,26 +38,26 @@ table FactTaxiHourly
 				)
 			VAR MeanTrips = AVERAGEX ( DailyPoints, [@Trips] )
 			VAR MeanPollution = AVERAGEX ( DailyPoints, [@Pollution] )
-			VAR Covariance = SUMX ( DailyPoints, ( [@Trips] - MeanTrips ) * ( [@Pollution] - MeanPollution ) )
+			VAR CovarianceNYC = SUMX ( DailyPoints, ( [@Trips] - MeanTrips ) * ( [@Pollution] - MeanPollution ) )
 			VAR TripsSpread = SQRT ( SUMX ( DailyPoints, ( [@Trips] - MeanTrips ) ^ 2 ) )
 			VAR PollutionSpread = SQRT ( SUMX ( DailyPoints, ( [@Pollution] - MeanPollution ) ^ 2 ) )
 			RETURN
 				IF (
-					HASONEVALUE ( FactAirQualityHourly[Pollutant] ) && COUNTROWS ( DailyPoints ) >= MinimumDays,
-					DIVIDE ( Covariance, TripsSpread * PollutionSpread )
+					HASONEVALUE ( FactAirQualityHourly[PollutantKey] ) && COUNTROWS ( DailyPoints ) >= MinimumDays,
+					DIVIDE ( CovarianceNYC, TripsSpread * PollutionSpread )
 				)
 		formatString: 0.00
 		displayFolder: Mobility vs Air Quality
 
 	/// Trips vs Pollution Correlation for PM2.5.
 	measure 'Trips vs PM2.5 Correlation' =
-			CALCULATE ( [Trips vs Pollution Correlation], FactAirQualityHourly[Pollutant] = "pm25" )
+			CALCULATE ( [Trips vs Pollution Correlation], DimPollutant[Pollutant] = "pm25" )
 		formatString: 0.00
 		displayFolder: Mobility vs Air Quality
 
 	/// Trips vs Pollution Correlation for NO2.
 	measure 'Trips vs NO2 Correlation' =
-			CALCULATE ( [Trips vs Pollution Correlation], FactAirQualityHourly[Pollutant] = "no2" )
+			CALCULATE ( [Trips vs Pollution Correlation], DimPollutant[Pollutant] = "no2" )
 		formatString: 0.00
 		displayFolder: Mobility vs Air Quality
 

@@ -1,0 +1,124 @@
+/// Open-Meteo ERA5 weather at NYC City Hall per day and NYC hour, city-wide (no zone).
+table FactWeatherHourly
+
+	/// Mean air temperature at 2 m.
+	measure 'Avg Temperature (°C)' = AVERAGE ( FactWeatherHourly[TemperatureCelsius] )
+		formatString: #,0.0
+		displayFolder: Weather
+
+	/// Total precipitation (rain, showers, snow as water) in the hours in context.
+	measure 'Precipitation (mm)' = SUM ( FactWeatherHourly[PrecipitationMillimetres] )
+		formatString: #,0.0
+		displayFolder: Weather
+
+	/// Hours whose weather code is drizzle, rain, snow or thunderstorm.
+	measure 'Rainy Hours' = CALCULATE ( COUNTROWS ( FactWeatherHourly ), DimWeatherCondition[IsPrecipitation] = TRUE () )
+		formatString: #,0
+		displayFolder: Weather
+
+	/// Mean wind speed at 10 m.
+	measure 'Avg Wind Speed (km/h)' = AVERAGE ( FactWeatherHourly[WindSpeedKmh] )
+		formatString: #,0.0
+		displayFolder: Weather
+
+	/// Mean trips per hour over the weather hours in context that have taxi data; slice by DimWeatherCondition.
+	measure 'Trips per Weather Hour' =
+			VAR WeatherHours = SUMMARIZE ( FactWeatherHourly, FactWeatherHourly[DateKey], FactWeatherHourly[HourKey] )
+			VAR TaxiHours = SUMMARIZE ( FactTaxiHourly, FactTaxiHourly[DateKey], FactTaxiHourly[HourKey] )
+			VAR Hours = INTERSECT ( TaxiHours, WeatherHours )
+			RETURN
+				DIVIDE ( CALCULATE ( [Hourly Trips], TREATAS ( Hours, FactTaxiHourly[DateKey], FactTaxiHourly[HourKey] ) ), COUNTROWS ( Hours ) )
+		formatString: #,0
+		displayFolder: Weather
+
+	/// Trips per Weather Hour in hours with precipitation.
+	measure 'Trips per Hour (Rain)' = CALCULATE ( [Trips per Weather Hour], DimWeatherCondition[IsPrecipitation] = TRUE () )
+		formatString: #,0
+		displayFolder: Weather
+
+	/// Trips per Weather Hour in hours without precipitation.
+	measure 'Trips per Hour (Dry)' = CALCULATE ( [Trips per Weather Hour], DimWeatherCondition[IsPrecipitation] = FALSE () )
+		formatString: #,0
+		displayFolder: Weather
+
+	column DateKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: DateKey
+
+	column HourKey
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: HourKey
+
+	column WeatherCode
+		dataType: int64
+		isHidden
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: WeatherCode
+
+	column TemperatureCelsius
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: TemperatureCelsius
+
+	column ApparentTemperatureCelsius
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: ApparentTemperatureCelsius
+
+	column RelativeHumidityPercent
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: RelativeHumidityPercent
+
+	column PrecipitationMillimetres
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: PrecipitationMillimetres
+
+	column SnowfallCentimetres
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: SnowfallCentimetres
+
+	column CloudCoverPercent
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: CloudCoverPercent
+
+	column WindSpeedKmh
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: WindSpeedKmh
+
+	column WindGustsKmh
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: WindGustsKmh
+
+	column SurfacePressureHpa
+		dataType: double
+		isHidden
+		summarizeBy: none
+		sourceColumn: SurfacePressureHpa
+
+	partition FactWeatherHourly = entity
+		mode: directLake
+		source
+			entityName: FactWeatherHourly
+			schemaName: dbo
+			expressionSource: DatabaseQuery

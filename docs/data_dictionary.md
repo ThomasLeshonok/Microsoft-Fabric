@@ -22,6 +22,7 @@ Conventions:
 | Path | Written by | Content |
 |---|---|---|
 | `Files/trips/nyctaxi_yellow/yyyy/MM/yellow_tripdata_yyyy-MM.parquet` | `pl_ingest_taxi` | TLC yellow taxi trip records, one file per month, as published (`VendorID`, `tpep_pickup_datetime`, `tpep_dropoff_datetime`, `passenger_count`, `trip_distance`, `RatecodeID`, `store_and_fwd_flag`, `PULocationID`, `DOLocationID`, `payment_type`, the fare components, `total_amount`). The column set and types vary by year; `nb_silver_taxi_trips` maps them to one schema. |
+| `Files/trips/nyctaxi_fhvhv/yyyy/MM/fhvhv_tripdata_yyyy-MM.parquet` | `pl_ingest_fhvhv` | TLC High Volume For-Hire Vehicle trip records from 2019-02, one file per month, only `pickup_datetime`, `dropoff_datetime`, `PULocationID`, `DOLocationID`, `trip_miles`, `trip_time` (seconds), `base_passenger_fare`, `driver_pay`; the other published columns are dropped by the Copy. |
 | `Files/nyctaxi_yellow/taxi_zones/taxi_zones.shp`, `.shx`, `.dbf`, `.prj` | `nb_download_zip_members` | TLC taxi zone polygons (NY State Plane, EPSG:2263, US feet); the `.dbf` holds `LocationID`, `zone`, `borough`. |
 | `Files/OpenAQ/<entity>/run_date=<date>/<entity>.jsonl` | `nb_ingest_openaq` | raw OpenAQ API responses of a backfill run, one JSON object per line; `sensor_measurements` split per `sensor_id=<id>/<window>.jsonl`. |
 
@@ -94,6 +95,32 @@ Only published values (`value` not null). Key: `indicator_id`, `country_iso3`, `
 | `unit` | string | unit (empty) | `unit` |
 | `obs_status` | string | observation status (empty) | `obs_status` |
 | `decimals` | bigint | display decimals | `decimal` |
+| `ingested_at` | timestamp | load time | - |
+
+### `bronze_open_meteo_hourly`
+
+Written by `df_open_meteo_nyc` from `archive-api.open-meteo.com/v1/archive` (ERA5 / ERA5-Land reanalysis, `timezone=GMT`),
+one point: NYC City Hall (40.7143, -74.006). Only hours with a temperature (the last days are not published yet).
+Key: `latitude`, `longitude`, `time`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `latitude` | double | latitude of the reanalysis cell answering the request (40.738136) | `latitude` |
+| `longitude` | double | longitude of that cell (-74.04254) | `longitude` |
+| `time` | timestamp | hour start, UTC | `hourly.time` |
+| `temperature_2m` | double | air temperature at 2 m, °C | `hourly.temperature_2m` |
+| `apparent_temperature` | double | felt temperature (wind chill, humidity), °C | `hourly.apparent_temperature` |
+| `relative_humidity_2m` | double | relative humidity at 2 m, % | `hourly.relative_humidity_2m` |
+| `dew_point_2m` | double | dew point at 2 m, °C | `hourly.dew_point_2m` |
+| `precipitation` | double | rain, showers and snow as water in the preceding hour, mm | `hourly.precipitation` |
+| `rain` | double | rain in the preceding hour, mm | `hourly.rain` |
+| `snowfall` | double | snowfall in the preceding hour, cm | `hourly.snowfall` |
+| `cloud_cover` | double | total cloud cover, % | `hourly.cloud_cover` |
+| `wind_speed_10m` | double | wind speed at 10 m, km/h | `hourly.wind_speed_10m` |
+| `wind_direction_10m` | double | wind direction at 10 m, degrees | `hourly.wind_direction_10m` |
+| `wind_gusts_10m` | double | gusts at 10 m in the preceding hour, km/h | `hourly.wind_gusts_10m` |
+| `surface_pressure` | double | surface pressure, hPa | `hourly.surface_pressure` |
+| `weather_code` | bigint | WMO weather code | `hourly.weather_code` |
 | `ingested_at` | timestamp | load time | - |
 
 ### `bronze_openaq_locations`
@@ -182,31 +209,31 @@ Built by the `nb_silver_*` notebooks; column lists come from each notebook's `no
 
 ### `silver_taxi_trips`
 
-`nb_silver_taxi_trips` from the bronze trip files. One row per trip (`TRIP_KEY`). Partitioned by `pickup_year`,
-`pickup_month`.
+`nb_silver_taxi_trips` from the bronze yellow and High Volume FHV trip files. One row per trip (`TRIP_KEY`, built
+with the yellow `VendorID` before it is dropped). Partitioned by `taxi_id`, `pickup_year`, `pickup_month`. Source
+column: yellow / FHV.
 
 | Column | Type | Meaning | Source |
 |---|---|---|---|
-| `vendor_id` | tinyint | TPEP technology provider code | `VendorID` |
-| `pickup_datetime` | timestamp | meter engaged, NYC wall clock | `tpep_pickup_datetime` |
-| `dropoff_datetime` | timestamp | meter disengaged, NYC wall clock | `tpep_dropoff_datetime` |
-| `passenger_count` | tinyint | passengers, as entered by the driver | `passenger_count` |
-| `trip_distance` | double | trip distance in miles | `trip_distance` |
-| `rate_code_id` | tinyint | final rate code | `RatecodeID` |
+| `taxi_id` | CHAR(1) | `Y` yellow taxi, `H` High Volume For-Hire Vehicle | file name prefix (`yellow_`, `fhvhv_`) |
+| `pickup_datetime` | timestamp | pickup, NYC wall clock | `tpep_pickup_datetime` / `pickup_datetime` |
+| `dropoff_datetime` | timestamp | drop-off, NYC wall clock | `tpep_dropoff_datetime` / `dropoff_datetime` |
+| `passenger_count` | tinyint | passengers, as entered by the driver; null for FHV | `passenger_count` / - |
+| `trip_distance` | double | trip distance in miles | `trip_distance` / `trip_miles` |
 | `pickup_location_id` | smallint | TLC pickup zone | `PULocationID` |
 | `dropoff_location_id` | smallint | TLC drop-off zone | `DOLocationID` |
-| `payment_type` | tinyint | payment code (`0` flex fare, `6` voided) | `payment_type` |
-| `fare_amount` | double | time and distance fare in US$, made positive | `fare_amount` (`abs`) |
-| `total_amount` | double | amount charged in US$ (without cash tips), made positive | `total_amount` (`abs`) |
+| `payment_type` | tinyint | payment code (`0` flex fare, `6` voided); null for FHV | `payment_type` / - |
+| `fare_amount` | double | fare in US$ before fees and tips; yellow made positive, FHV null when 0 or negative (discount netted in) | `fare_amount` (`abs`) / `base_passenger_fare` |
+| `total_amount` | double | yellow: amount charged in US$ (without cash tips), made positive; FHV: driver pay, null when 0 or negative (not reported) | `total_amount` (`abs`) / `driver_pay` |
 | `pickup_date` | date | pickup day | derived from `pickup_datetime` |
 | `pickup_year` | smallint | pickup year | derived |
 | `pickup_month` | tinyint | pickup month | derived |
 | `pickup_hour` | tinyint | pickup hour, 0 to 23 | derived |
 | `pickup_day_of_week` | tinyint | 1 = Monday | derived |
 | `is_weekend` | boolean | Saturday or Sunday | derived |
-| `trip_duration_minutes` | double | drop-off minus pickup, 2 decimals | derived |
+| `trip_duration_minutes` | double | yellow: drop-off minus pickup; FHV: `trip_time` / 60; 2 decimals | derived |
 
-Dropped from bronze: `store_and_fwd_flag` and the fare components (`extra`, `mta_tax`, `tip_amount`,
+Dropped from bronze: `VendorID`, `RatecodeID`, `store_and_fwd_flag` and the fare components (`extra`, `mta_tax`, `tip_amount`,
 `tolls_amount`, `improvement_surcharge`, `congestion_surcharge`, `Airport_fee`, ...).
 
 ### `silver_taxi_zones`
@@ -252,6 +279,35 @@ Dropped from bronze: `store_and_fwd_flag` and the fare components (`extra`, `mta
 | `value` | double | indicator value | `value` |
 | `period_start_date` | date | 1 January of `year` | derived |
 | `period_end_date` | date | 31 December of `year` | derived |
+
+### `silver_weather_hourly`
+
+`nb_silver_weather` from `bronze_open_meteo_hourly`. One row per point and UTC hour. Partitioned by `observed_year`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `latitude` | double | reanalysis cell latitude | `latitude` |
+| `longitude` | double | reanalysis cell longitude | `longitude` |
+| `observed_at_utc` | timestamp | hour start, UTC | `time` |
+| `observed_at` | timestamp | hour start, NYC wall clock; two rows share 01:00 when daylight saving time ends | `time` |
+| `observed_date` | date | NYC day | `observed_at` |
+| `observed_year` | smallint | year | `observed_date` |
+| `observed_month` | tinyint | month | `observed_date` |
+| `observed_hour` | tinyint | hour, 0 to 23, matches gold `HourKey` | `observed_at` |
+| `observed_day_of_week` | tinyint | 1 = Monday | `observed_date` |
+| `temperature_celsius` | double | air temperature at 2 m, °C | `temperature_2m` |
+| `apparent_temperature_celsius` | double | felt temperature (wind chill, humidity), °C | `apparent_temperature` |
+| `relative_humidity_percent` | double | relative humidity at 2 m, % | `relative_humidity_2m` |
+| `dew_point_celsius` | double | dew point at 2 m, °C | `dew_point_2m` |
+| `precipitation_millimetres` | double | rain, showers and snow as water in the preceding hour, mm | `precipitation` |
+| `rain_millimetres` | double | rain in the preceding hour, mm | `rain` |
+| `snowfall_centimetres` | double | snowfall in the preceding hour, cm | `snowfall` |
+| `cloud_cover_percent` | double | total cloud cover, % | `cloud_cover` |
+| `wind_speed_kmh` | double | wind speed at 10 m, km/h | `wind_speed_10m` |
+| `wind_direction_degrees` | double | wind direction at 10 m, degrees | `wind_direction_10m` |
+| `wind_gusts_kmh` | double | gusts at 10 m in the preceding hour, km/h | `wind_gusts_10m` |
+| `surface_pressure_hpa` | double | surface pressure, hPa | `surface_pressure` |
+| `weather_code` | tinyint | WMO weather code, one of `WMO_WEATHER_CODES` | `weather_code` |
 
 ### `silver_air_quality_sensors`
 
@@ -331,6 +387,7 @@ schema* in the [README](../README.md#gold-star-schema-wh_gold).
 | `DimDate` | calendar day, 2016-01-01 to 31 December of the current year | generated |
 | `DimHour` | hour of the day, 0 to 23 | generated |
 | `DimTripEnd` | trip end: Pickup or Dropoff | generated |
+| `DimPollutant` | OpenAQ pollutant, plus `PollutantKey = -1` Unknown | `POLLUTANT_KEYS`, `silver_air_quality_sensors` |
 | `DimZone` | TLC taxi zone, plus `ZoneKey = -1` Unknown | `silver_taxi_zones` |
 | `DimFX` | currency pair and day | `silver_ecb_exchange_rates` |
 | `DimGDP` | country and year, `NY.GDP.MKTP.CD` | `silver_worldbank_indicators` |
@@ -338,6 +395,8 @@ schema* in the [README](../README.md#gold-star-schema-wh_gold).
 | `FactTaxiHourly` | day, hour, zone and trip end | `silver_taxi_trips` |
 | `FactAirQualityDaily` | day, zone and pollutant | `silver_air_quality_daily` |
 | `FactAirQualityHourly` | day, hour, zone and pollutant | `silver_air_quality_hourly` |
+| `DimWeatherCondition` | WMO weather code | `WEATHER_CONDITIONS` |
+| `FactWeatherHourly` | day and hour, city-wide | `silver_weather_hourly` |
 
 ### `DimDate`
 
@@ -375,6 +434,17 @@ exactly one end is selected.
 |---|---|---|---|
 | `TripEndKey` | int | `1` Pickup, `2` Dropoff | `TRIP_ENDS` |
 | `TripEnd` | string | `Pickup` or `Dropoff` | `TRIP_ENDS` |
+
+### `DimPollutant`
+
+Silver allows one unit per pollutant (`SUPPORTED_UNITS`), so the unit is an attribute of the pollutant, not of a reading.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `PollutantKey` | int | fixed key, 1 to 10 in the order of the silver `SUPPORTED_UNITS`; `-1` = Unknown | `POLLUTANT_KEYS` |
+| `Pollutant` | string | OpenAQ pollutant code, `pm25`, `no2`, ... | `POLLUTANT_KEYS` |
+| `DisplayName` | string | display name, `PM2.5`; the highest spelling when sensors differ; empty without sensors | `parameter_display_name` |
+| `Unit` | string | unit, `µg/m³`, `ppm`, ...; empty without sensors | `parameter_units` |
 
 ### `DimZone`
 
@@ -447,8 +517,7 @@ Sensor days with `percent_complete >= min_percent_complete` (default 75) only.
 |---|---|---|---|
 | `DateKey` | int | day | `measured_date` |
 | `ZoneKey` | int | taxi zone, `-1` for a sensor in no zone | `taxi_zone_id` |
-| `Pollutant` | string | pollutant code | `parameter_name` |
-| `Unit` | string | unit | `parameter_units` |
+| `PollutantKey` | int | pollutant, `-1` for a code missing from `POLLUTANT_KEYS` | `parameter_name` through `POLLUTANT_KEYS` |
 | `SensorCount` | bigint | sensors reporting | distinct `sensor_id` |
 | `AvgValue` | double | mean of the sensors' daily means | `avg_value` |
 | `MinValue` | double | lowest sensor minimum | `min_value` |
@@ -463,8 +532,58 @@ Settled hours only: hours that started at least `air_quality_settle_hours` (defa
 | `DateKey` | int | day | `measured_date` |
 | `HourKey` | int | hour, NYC wall clock | `measured_hour` |
 | `ZoneKey` | int | taxi zone, `-1` for a sensor in no zone | `taxi_zone_id` |
-| `Pollutant` | string | pollutant code | `parameter_name` |
-| `Unit` | string | unit | `parameter_units` |
+| `PollutantKey` | int | pollutant, `-1` for a code missing from `POLLUTANT_KEYS` | `parameter_name` through `POLLUTANT_KEYS` |
 | `SensorCount` | bigint | sensors reporting | distinct `sensor_id` |
 | `AvgValue` | double | mean of the sensors' hourly values | `value` |
 | `MaxValue` | double | highest hourly value | `value` |
+
+### `DimWeatherCondition`
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `WeatherCode` | int | WMO weather code | `WEATHER_CONDITIONS` |
+| `Condition` | string | WMO description, `Overcast`, `Slight rain`, ... | `WEATHER_CONDITIONS` |
+| `ConditionGroup` | string | `Clear`, `Cloudy`, `Fog`, `Drizzle`, `Rain`, `Snow` or `Thunderstorm` | `WEATHER_CONDITIONS` |
+| `IsPrecipitation` | boolean | every group but `Clear`, `Cloudy` and `Fog` | `DRY_CONDITION_GROUPS` |
+
+### `FactWeatherHourly`
+
+Open-Meteo weather at NYC City Hall, no `ZoneKey`. The hour repeated when daylight saving time ends holds both UTC hours.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `DateKey` | int | day | `observed_date` |
+| `HourKey` | int | hour, NYC wall clock | `observed_hour` |
+| `WeatherCode` | int | WMO code, the highest of the hour | `weather_code` |
+| `TemperatureCelsius` | double | mean temperature, °C | `temperature_celsius` |
+| `ApparentTemperatureCelsius` | double | mean felt temperature, °C | `apparent_temperature_celsius` |
+| `RelativeHumidityPercent` | double | mean relative humidity, % | `relative_humidity_percent` |
+| `PrecipitationMillimetres` | double | precipitation, mm | sum of `precipitation_millimetres` |
+| `SnowfallCentimetres` | double | snowfall, cm | sum of `snowfall_centimetres` |
+| `CloudCoverPercent` | double | mean cloud cover, % | `cloud_cover_percent` |
+| `WindSpeedKmh` | double | mean wind speed, km/h | `wind_speed_kmh` |
+| `WindGustsKmh` | double | highest gust, km/h | `wind_gusts_kmh` |
+| `SurfacePressureHpa` | double | mean surface pressure, hPa | `surface_pressure_hpa` |
+
+## Neon Postgres (`nyc_analytics`)
+
+Written by `external/weather_exporter` from `enriched_weather.sql` on `wh_gold`. Table `nyc_weather_hourly`, one row
+per hour, primary key `time` (`timestamptz`, UTC hour start). Tags are `text` columns the dashboard filters on, fields
+are `integer` (`weather_code`, `trips`, `hour_of_day`) or `double precision` columns; a value missing from gold is
+`NULL`.
+
+| Column | Type | Meaning | Source |
+|---|---|---|---|
+| `condition_group` | text | `Clear` ... `Thunderstorm` | `DimWeatherCondition.ConditionGroup` |
+| `temperature_band` | text | `freezing` <0, `cold` <10, `mild` <20, `warm` <27, `hot` (°C) | `TemperatureCelsius` |
+| `wind_band` | text | Beaufort groups: `calm` <2, `light` <20, `moderate` <39, `strong` <62, `gale` (km/h) | `WindSpeedKmh` |
+| `is_precipitating` | text | `true` or `false` | `DimWeatherCondition.IsPrecipitation` |
+| `day_part` | text | `Night`, `Morning rush`, `Midday`, `Evening rush`, `Evening` | `DimHour.DayPart` |
+| `weather_code` | integer | WMO code | `WeatherCode` |
+| `temperature_celsius`, `apparent_temperature_celsius`, `relative_humidity_percent`, `precipitation_millimetres`, `snowfall_centimetres`, `cloud_cover_percent`, `wind_speed_kmh`, `wind_gusts_kmh`, `surface_pressure_hpa` | double precision | the `FactWeatherHourly` measures | `FactWeatherHourly` |
+| `trips` | integer | taxi pickups in the hour, every zone | `FactTaxiHourly`, `TripEnd = Pickup` |
+| `pm25`, `no2`, `o3` | double precision | mean hourly concentration weighted by `SensorCount` | `FactAirQualityHourly` |
+| `hour_of_day` | integer | `HourKey` | `HourKey` |
+| `heat_index_celsius` | double precision | NWS Rothfusz heat index, only above 27 °C | temperature, humidity |
+| `wind_chill_celsius` | double precision | wind chill, only below 10 °C and above 4.8 km/h | temperature, wind speed |
+| `trips_vs_hour_norm` | double precision | `trips` divided by the median `trips` of the same weekday and hour in the previous 8 weeks (at least 4 of them) | `trips` |

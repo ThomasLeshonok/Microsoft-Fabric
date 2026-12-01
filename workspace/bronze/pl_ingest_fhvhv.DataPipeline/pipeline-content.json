@@ -1,0 +1,480 @@
+{
+    "name": "pl_ingest_fhvhv",
+    "properties": {
+        "description": "First run (no Files/trips/nyctaxi_fhvhv) backfills every month from locked_scope_start (2019-02), later runs only the latest published month (now minus publish_lag_months); per month a binary HTTP Copy of the NYC TLC High Volume FHV trip file to staging/fhvhv (HTTP is not seekable, Parquet reads need it), a Parquet Copy of only the columns nb_silver_taxi_trips reads to yyyy/MM/, then the staged file is deleted.",
+        "activities": [
+            {
+                "name": "Set latest published month",
+                "type": "SetVariable",
+                "dependsOn": [],
+                "policy": {
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "variableName": "latest_month",
+                    "value": {
+                        "value": "@addToTime(utcNow(), mul(-1, pipeline().parameters.publish_lag_months), 'Month', 'yyyy-MM')",
+                        "type": "Expression"
+                    }
+                }
+            },
+            {
+                "name": "Check trips folder",
+                "type": "GetMetadata",
+                "dependsOn": [],
+                "policy": {
+                    "timeout": "0.00:05:00",
+                    "retry": 1,
+                    "retryIntervalInSeconds": 30,
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "datasetSettings": {
+                        "annotations": [],
+                        "linkedService": {
+                            "name": "lh_bronze",
+                            "properties": {
+                                "annotations": [],
+                                "type": "Lakehouse",
+                                "typeProperties": {
+                                    "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                    "artifactId": "d8e27bc1-d18a-4eb0-b5cb-a0d3f492a089",
+                                    "rootFolder": "Files"
+                                }
+                            }
+                        },
+                        "type": "Binary",
+                        "typeProperties": {
+                            "location": {
+                                "type": "AzureBlobStorageLocation",
+                                "folderPath": "trips/nyctaxi_fhvhv",
+                                "container": "trips"
+                            }
+                        }
+                    },
+                    "fieldList": [
+                        "exists"
+                    ],
+                    "storeSettings": {
+                        "type": "AzureBlobStorageReadSettings",
+                        "recursive": true,
+                        "enablePartitionDiscovery": false
+                    },
+                    "formatSettings": {
+                        "type": "BinaryReadSettings"
+                    }
+                }
+            },
+            {
+                "name": "Backfill or new month",
+                "type": "SetVariable",
+                "dependsOn": [
+                    {
+                        "activity": "Set latest published month",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    },
+                    {
+                        "activity": "Check trips folder",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "policy": {
+                    "secureOutput": false,
+                    "secureInput": false
+                },
+                "typeProperties": {
+                    "variableName": "first_month",
+                    "value": {
+                        "value": "@if(activity('Check trips folder').output.exists, variables('latest_month'), variables('locked_scope_start'))",
+                        "type": "Expression"
+                    }
+                }
+            },
+            {
+                "name": "List months",
+                "type": "ForEach",
+                "dependsOn": [
+                    {
+                        "activity": "Backfill or new month",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "items": {
+                        "value": "@range(0, add(sub(add(mul(int(substring(variables('latest_month'), 0, 4)), 12), int(substring(variables('latest_month'), 5, 2))), add(mul(int(substring(variables('first_month'), 0, 4)), 12), int(substring(variables('first_month'), 5, 2)))), 1))",
+                        "type": "Expression"
+                    },
+                    "isSequential": true,
+                    "activities": [
+                        {
+                            "name": "Append month",
+                            "type": "AppendVariable",
+                            "dependsOn": [],
+                            "typeProperties": {
+                                "variableName": "months",
+                                "value": {
+                                    "value": "@addToTime(concat(variables('first_month'), '-01T00:00:00Z'), item(), 'Month', 'yyyy-MM')",
+                                    "type": "Expression"
+                                }
+                            }
+                        }
+                    ]
+                }
+            },
+            {
+                "name": "ForEach month",
+                "type": "ForEach",
+                "dependsOn": [
+                    {
+                        "activity": "List months",
+                        "dependencyConditions": [
+                            "Succeeded"
+                        ]
+                    }
+                ],
+                "typeProperties": {
+                    "items": {
+                        "value": "@variables('months')",
+                        "type": "Expression"
+                    },
+                    "isSequential": false,
+                    "batchCount": 4,
+                    "activities": [
+                        {
+                            "name": "Stage trip file",
+                            "type": "Copy",
+                            "dependsOn": [],
+                            "policy": {
+                                "timeout": "0.02:00:00",
+                                "retry": 2,
+                                "retryIntervalInSeconds": 60,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "source": {
+                                    "type": "BinarySource",
+                                    "storeSettings": {
+                                        "type": "HttpReadSettings",
+                                        "requestMethod": "GET"
+                                    },
+                                    "formatSettings": {
+                                        "type": "BinaryReadSettings"
+                                    },
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "type": "Binary",
+                                        "typeProperties": {
+                                            "location": {
+                                                "type": "HttpServerLocation",
+                                                "relativeUrl": {
+                                                    "value": "@concat('trip-data/fhvhv_tripdata_', item(), '.parquet')",
+                                                    "type": "Expression"
+                                                }
+                                            }
+                                        },
+                                        "externalReferences": {
+                                            "connection": "cf28ac4e-696e-410d-b1c7-bef98e20020c"
+                                        }
+                                    }
+                                },
+                                "sink": {
+                                    "type": "BinarySink",
+                                    "storeSettings": {
+                                        "type": "AzureBlobStorageWriteSettings"
+                                    },
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "linkedService": {
+                                            "name": "lh_bronze",
+                                            "properties": {
+                                                "annotations": [],
+                                                "type": "Lakehouse",
+                                                "typeProperties": {
+                                                    "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                                    "artifactId": "d8e27bc1-d18a-4eb0-b5cb-a0d3f492a089",
+                                                    "rootFolder": "Files"
+                                                }
+                                            }
+                                        },
+                                        "type": "Binary",
+                                        "typeProperties": {
+                                            "location": {
+                                                "type": "AzureBlobStorageLocation",
+                                                "fileName": {
+                                                    "value": "@concat('fhvhv_raw_', item(), '.parquet')",
+                                                    "type": "Expression"
+                                                },
+                                                "folderPath": "staging/fhvhv",
+                                                "container": "trips"
+                                            }
+                                        }
+                                    }
+                                },
+                                "enableStaging": false
+                            }
+                        },
+                        {
+                            "name": "Copy trip columns",
+                            "type": "Copy",
+                            "dependsOn": [
+                                {
+                                    "activity": "Stage trip file",
+                                    "dependencyConditions": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.02:00:00",
+                                "retry": 2,
+                                "retryIntervalInSeconds": 60,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "source": {
+                                    "type": "ParquetSource",
+                                    "storeSettings": {
+                                        "type": "AzureBlobStorageReadSettings",
+                                        "recursive": false,
+                                        "enablePartitionDiscovery": false
+                                    },
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "linkedService": {
+                                            "name": "lh_bronze",
+                                            "properties": {
+                                                "annotations": [],
+                                                "type": "Lakehouse",
+                                                "typeProperties": {
+                                                    "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                                    "artifactId": "d8e27bc1-d18a-4eb0-b5cb-a0d3f492a089",
+                                                    "rootFolder": "Files"
+                                                }
+                                            }
+                                        },
+                                        "type": "Parquet",
+                                        "typeProperties": {
+                                            "location": {
+                                                "type": "AzureBlobStorageLocation",
+                                                "fileName": {
+                                                    "value": "@concat('fhvhv_raw_', item(), '.parquet')",
+                                                    "type": "Expression"
+                                                },
+                                                "folderPath": "staging/fhvhv",
+                                                "container": "trips"
+                                            },
+                                            "compressionCodec": "snappy"
+                                        },
+                                        "schema": []
+                                    }
+                                },
+                                "sink": {
+                                    "type": "ParquetSink",
+                                    "storeSettings": {
+                                        "type": "AzureBlobStorageWriteSettings"
+                                    },
+                                    "formatSettings": {
+                                        "type": "ParquetWriteSettings"
+                                    },
+                                    "datasetSettings": {
+                                        "annotations": [],
+                                        "linkedService": {
+                                            "name": "lh_bronze",
+                                            "properties": {
+                                                "annotations": [],
+                                                "type": "Lakehouse",
+                                                "typeProperties": {
+                                                    "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                                    "artifactId": "d8e27bc1-d18a-4eb0-b5cb-a0d3f492a089",
+                                                    "rootFolder": "Files"
+                                                }
+                                            }
+                                        },
+                                        "type": "Parquet",
+                                        "typeProperties": {
+                                            "location": {
+                                                "type": "AzureBlobStorageLocation",
+                                                "fileName": {
+                                                    "value": "@concat('fhvhv_tripdata_', item(), '.parquet')",
+                                                    "type": "Expression"
+                                                },
+                                                "folderPath": {
+                                                    "value": "@concat('trips/nyctaxi_fhvhv/', replace(item(), '-', '/'))",
+                                                    "type": "Expression"
+                                                },
+                                                "container": "trips"
+                                            },
+                                            "compressionCodec": "snappy"
+                                        },
+                                        "schema": []
+                                    }
+                                },
+                                "enableStaging": false,
+                                "translator": {
+                                    "type": "TabularTranslator",
+                                    "mappings": [
+                                        {
+                                            "source": {
+                                                "name": "pickup_datetime"
+                                            },
+                                            "sink": {
+                                                "name": "pickup_datetime"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "dropoff_datetime"
+                                            },
+                                            "sink": {
+                                                "name": "dropoff_datetime"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "PULocationID"
+                                            },
+                                            "sink": {
+                                                "name": "PULocationID"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "DOLocationID"
+                                            },
+                                            "sink": {
+                                                "name": "DOLocationID"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "trip_miles"
+                                            },
+                                            "sink": {
+                                                "name": "trip_miles"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "trip_time"
+                                            },
+                                            "sink": {
+                                                "name": "trip_time"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "base_passenger_fare"
+                                            },
+                                            "sink": {
+                                                "name": "base_passenger_fare"
+                                            }
+                                        },
+                                        {
+                                            "source": {
+                                                "name": "driver_pay"
+                                            },
+                                            "sink": {
+                                                "name": "driver_pay"
+                                            }
+                                        }
+                                    ],
+                                    "typeConversion": true,
+                                    "typeConversionSettings": {
+                                        "allowDataTruncation": false,
+                                        "treatBooleanAsNumber": false
+                                    }
+                                }
+                            }
+                        },
+                        {
+                            "name": "Delete staged file",
+                            "type": "Delete",
+                            "dependsOn": [
+                                {
+                                    "activity": "Copy trip columns",
+                                    "dependencyConditions": [
+                                        "Succeeded"
+                                    ]
+                                }
+                            ],
+                            "policy": {
+                                "timeout": "0.00:10:00",
+                                "retry": 1,
+                                "retryIntervalInSeconds": 30,
+                                "secureOutput": false,
+                                "secureInput": false
+                            },
+                            "typeProperties": {
+                                "datasetSettings": {
+                                    "annotations": [],
+                                    "linkedService": {
+                                        "name": "lh_bronze",
+                                        "properties": {
+                                            "annotations": [],
+                                            "type": "Lakehouse",
+                                            "typeProperties": {
+                                                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                                "artifactId": "d8e27bc1-d18a-4eb0-b5cb-a0d3f492a089",
+                                                "rootFolder": "Files"
+                                            }
+                                        }
+                                    },
+                                    "type": "Binary",
+                                    "typeProperties": {
+                                        "location": {
+                                            "type": "AzureBlobStorageLocation",
+                                            "fileName": {
+                                                "value": "@concat('fhvhv_raw_', item(), '.parquet')",
+                                                "type": "Expression"
+                                            },
+                                            "folderPath": "staging/fhvhv",
+                                            "container": "trips"
+                                        }
+                                    }
+                                },
+                                "enableLogging": false,
+                                "storeSettings": {
+                                    "type": "AzureBlobStorageReadSettings",
+                                    "recursive": false,
+                                    "enablePartitionDiscovery": false
+                                }
+                            }
+                        }
+                    ]
+                }
+            }
+        ],
+        "parameters": {
+            "publish_lag_months": {
+                "type": "int",
+                "defaultValue": 2
+            }
+        },
+        "variables": {
+            "locked_scope_start": {
+                "type": "String",
+                "defaultValue": "2019-02"
+            },
+            "latest_month": {
+                "type": "String"
+            },
+            "first_month": {
+                "type": "String"
+            },
+            "months": {
+                "type": "Array"
+            }
+        },
+        "concurrency": 1
+    }
+}

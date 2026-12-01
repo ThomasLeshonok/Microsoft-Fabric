@@ -3,7 +3,7 @@
   "metadata": {
     "type": "DataPipeline",
     "displayName": "pl_gold_daily",
-    "description": "Schedule daily after the silver ECB and air quality daily loads. Runs nb_gold_star_schema with append_missing: appends only the days after the latest DateKey of DimDate, DimFX, FactAirQualityDaily."
+    "description": "Schedule daily after the silver ECB, air quality daily and weather loads. Runs nb_gold_star_schema with append_missing: appends only periods after the latest loaded of DimDate, DimFX, FactAirQualityDaily, FactWeatherHourly."
   },
   "config": {
     "version": "2.0",

@@ -11,20 +11,24 @@ flowchart LR
         ecb[ECB Data Portal<br/>data-api.ecb.europa.eu]
         wb[World Bank API<br/>api.worldbank.org]
         oaq[OpenAQ v3<br/>api.openaq.org]
+        meteo[Open-Meteo Historical Weather<br/>archive-api.open-meteo.com]
     end
 
     subgraph bronze_items[Bronze items]
         pl_taxi[pl_ingest_taxi]
+        pl_fhvhv[pl_ingest_fhvhv]
         nb_zip[nb_download_zip_members]
         df_ecb[df_ecb_exchange_rates]
         df_wb[df_worldbank_indicators]
         pl_oaq[pl_ingest_openaq]
         df_oaq[df_openaq_nyc]
         nb_oaq[nb_ingest_openaq]
+        df_meteo[df_open_meteo_nyc]
     end
 
     subgraph lh_bronze[lh_bronze]
         b_trips[/"Files/trips/nyctaxi_yellow/yyyy/MM/*.parquet"/]
+        b_fhvhv[/"Files/trips/nyctaxi_fhvhv/yyyy/MM/*.parquet"/]
         b_shp[/"Files/nyctaxi_yellow/taxi_zones/taxi_zones .shp .dbf .prj"/]
         b_lookup[(taxi_zone_lookup)]
         b_ecb[(bronze_ecb_exchange_rates)]
@@ -34,6 +38,7 @@ flowchart LR
         b_oaq_day[(bronze_openaq_sensor_days)]
         b_oaq_mea[(bronze_openaq_sensor_measurements)]
         b_oaq_raw[/"Files/OpenAQ/entity/run_date=.../*.jsonl"/]
+        b_meteo[(bronze_open_meteo_hourly)]
     end
 
     subgraph silver_notebooks[Silver notebooks]
@@ -42,6 +47,7 @@ flowchart LR
         nb_ecb[nb_silver_ecb_exchange_rates]
         nb_wb[nb_silver_worldbank_indicators]
         nb_aq[nb_silver_air_quality]
+        nb_weather[nb_silver_weather]
     end
 
     subgraph lh_silver[lh_silver]
@@ -52,12 +58,14 @@ flowchart LR
         s_sen[(silver_air_quality_sensors)]
         s_day[(silver_air_quality_daily)]
         s_hour[(silver_air_quality_hourly)]
+        s_weather[(silver_weather_hourly)]
     end
 
     subgraph wh_gold[wh_gold via nb_gold_star_schema]
         DimDate[[DimDate]]
         DimHour[[DimHour]]
         DimTripEnd[[DimTripEnd]]
+        DimPollutant[[DimPollutant]]
         DimZone[[DimZone]]
         DimFX[[DimFX]]
         DimGDP[[DimGDP]]
@@ -65,6 +73,8 @@ flowchart LR
         FactTaxiHourly[[FactTaxiHourly]]
         FactAirQualityDaily[[FactAirQualityDaily]]
         FactAirQualityHourly[[FactAirQualityHourly]]
+        DimWeatherCondition[[DimWeatherCondition]]
+        FactWeatherHourly[[FactWeatherHourly]]
     end
 
     sm[sm_gold<br/>Direct Lake]
@@ -76,10 +86,18 @@ flowchart LR
         p_tod[Time of Day]
         p_no2[NO2]
         p_econ[Economic Impact]
+        p_weather[Weather]
+    end
+
+    subgraph external[external/ in Docker]
+        exporter[weather_exporter]
+        postgres[(Neon Postgres<br/>nyc_analytics.nyc_weather_hourly)]
+        grafana[Grafana Cloud<br/>NYC weather, taxis and air quality]
     end
 
     tlc --> pl_taxi --> b_trips
     pl_taxi --> b_lookup
+    tlc --> pl_fhvhv --> b_fhvhv
     tlc --> nb_zip --> b_shp
     ecb --> df_ecb --> b_ecb
     wb --> df_wb --> b_wb
@@ -88,8 +106,9 @@ flowchart LR
     pl_oaq --> nb_oaq
     df_oaq --> b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea
     nb_oaq --> b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea & b_oaq_raw
+    meteo --> df_meteo --> b_meteo
 
-    b_trips --> nb_trips --> s_trips
+    b_trips & b_fhvhv --> nb_trips --> s_trips
     b_lookup --> nb_zones
     b_shp --> nb_zones --> s_zones
     b_ecb --> nb_ecb --> s_ecb
@@ -97,6 +116,7 @@ flowchart LR
     b_oaq_loc & b_oaq_sen & b_oaq_day & b_oaq_mea --> nb_aq
     s_zones --> nb_aq
     nb_aq --> s_sen & s_day & s_hour
+    b_meteo --> nb_weather --> s_weather
 
     s_zones --> DimZone
     s_ecb --> DimFX
@@ -105,11 +125,16 @@ flowchart LR
     s_ecb --> FactTaxiDaily
     s_day --> FactAirQualityDaily
     s_hour --> FactAirQualityHourly
+    s_sen --> DimPollutant
+    s_weather --> FactWeatherHourly
 
-    DimDate & DimHour & DimTripEnd & DimZone & DimFX & DimGDP --> sm
-    FactTaxiDaily & FactTaxiHourly & FactAirQualityDaily & FactAirQualityHourly --> sm
+    DimDate & DimHour & DimTripEnd & DimPollutant & DimZone & DimFX & DimGDP & DimWeatherCondition --> sm
+    FactTaxiDaily & FactTaxiHourly & FactAirQualityDaily & FactAirQualityHourly & FactWeatherHourly --> sm
 
-    sm --> p_mob & p_aq & p_corr & p_tod & p_no2 & p_econ
+    sm --> p_mob & p_aq & p_corr & p_tod & p_no2 & p_econ & p_weather
+
+    FactWeatherHourly & DimWeatherCondition & FactTaxiHourly & FactAirQualityHourly --> exporter
+    exporter --> postgres --> grafana
 ```
 
 ## Gold tables per report page
@@ -118,14 +143,17 @@ flowchart LR
 |---|---|
 | Mobility | `FactTaxiDaily`, `DimDate`, `DimZone`, `DimTripEnd` |
 | Air Quality | `FactAirQualityDaily`, `DimDate`, `DimZone` |
-| Mobility vs Air Quality | `FactTaxiDaily`, `FactTaxiHourly`, `FactAirQualityDaily`, `FactAirQualityHourly`, `DimDate`, `DimZone`, `DimTripEnd` |
-| Time of Day | `FactTaxiHourly`, `FactAirQualityHourly`, `DimHour`, `DimDate`, `DimZone`, `DimTripEnd` |
+| Mobility vs Air Quality | `FactTaxiDaily`, `FactTaxiHourly`, `FactAirQualityDaily`, `FactAirQualityHourly`, `DimDate`, `DimZone`, `DimTripEnd`, `DimPollutant` |
+| Time of Day | `FactTaxiHourly`, `FactAirQualityHourly`, `DimHour`, `DimDate`, `DimZone`, `DimTripEnd`, `DimPollutant` |
 | NO2 | `FactAirQualityDaily`, `FactAirQualityHourly`, `FactTaxiHourly`, `DimHour`, `DimDate`, `DimZone` |
 | Economic Impact | `FactTaxiDaily`, `FactAirQualityDaily`, `DimFX`, `DimGDP`, `DimDate` |
+| Weather | `FactWeatherHourly`, `DimWeatherCondition`, `FactTaxiHourly`, `FactAirQualityHourly`, `DimDate`, `DimHour`, `DimZone`, `DimTripEnd` |
 
 Notes:
 
-* `DimDate`, `DimHour` and `DimTripEnd` are generated in `nb_gold_star_schema`, not read from silver.
+* `DimDate`, `DimHour`, `DimTripEnd` and `DimWeatherCondition` are generated in `nb_gold_star_schema`, not read from silver.
+* `external/weather_exporter` reads `wh_gold` from outside Fabric and writes Neon Postgres; Grafana Cloud reads only
+  Postgres. Neither appears in the Fabric lineage view.
 * `nb_ingest_openaq` is the backfill path of `pl_ingest_openaq` (`run_backfill = true`); the scheduled runs use
   `df_openaq_nyc`. Both write the same `bronze_openaq_*` tables, and silver keeps the latest `ingested_at` per key.
 * `nb_silver_air_quality` reads `silver_taxi_zones` to place every sensor in a taxi zone, so

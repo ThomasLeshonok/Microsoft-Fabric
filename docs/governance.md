@@ -8,8 +8,8 @@ kept, how quality is enforced, how changes ship and when data refreshes. Tables 
 
 | Class | Applies to | Handling |
 |---|---|---|
-| Public open data | every table and file in `lh_bronze`, `lh_silver`, `wh_gold`, `sm_gold`, `rpt_nyc_insights` | no access restriction needed beyond the workspace; keep the source attribution (see *Licences*) on anything published |
-| Secret | the OpenAQ API key | Key Vault only, see *Secrets* |
+| Public open data | every table and file in `lh_bronze`, `lh_silver`, `wh_gold`, `sm_gold`, `rpt_nyc_insights`, the Neon Postgres database `nyc_analytics` and the Grafana dashboard | no access restriction needed beyond the workspace; keep the source attribution (see *Licences*) on anything published |
+| Secret | the OpenAQ API key; the service principal secret, Postgres passwords and Grafana token of `external/` | Key Vault or `external/.env` only, see *Secrets* |
 
 * **No PII is processed for analysis.** Taxi trip records carry times, taxi zones, distances and amounts, no passenger
   or driver identity. Exchange rates, GDP and air quality readings describe currencies, countries and sensors.
@@ -25,15 +25,17 @@ Checked on the providers' sites on 2026-11-25. Recheck before publishing outside
 
 | Source | Data | Terms | Our handling |
 |---|---|---|---|
-| NYC Taxi & Limousine Commission | yellow trip records, `taxi_zone_lookup.csv`, `taxi_zones.zip` | The TLC trip data page names no open licence; the NYC.gov terms of use apply (content provided "as is", no warranty). TLC states the trip data comes from the technology providers and makes no representation as to its accuracy. NYC publishes agency data open by default under its Open Data Law. | Credit "NYC Taxi & Limousine Commission"; treat accuracy as unwarranted (the silver rules exist for that). Before redistributing the data outside the organisation, confirm the terms on the dataset's NYC Open Data page. |
+| NYC Taxi & Limousine Commission | yellow and High Volume FHV trip records, `taxi_zone_lookup.csv`, `taxi_zones.zip` | The TLC trip data page names no open licence; the NYC.gov terms of use apply (content provided "as is", no warranty). TLC states the trip data comes from the technology providers and makes no representation as to its accuracy. NYC publishes agency data open by default under its Open Data Law. | Credit "NYC Taxi & Limousine Commission"; treat accuracy as unwarranted (the silver rules exist for that). Before redistributing the data outside the organisation, confirm the terms on the dataset's NYC Open Data page. |
 | OpenAQ | locations, sensors, daily and hourly measurements | No single licence: OpenAQ aggregates openly licensed data, and each provider's own licence applies (the API lists them under `licenses`). Data is offered as is, without warranty; an API key is required, scraping is forbidden, and the hosted API may not be used to build a product that substantially duplicates OpenAQ. | Credit OpenAQ and the original provider (`provider_name`); check the licence of each provider before redistributing. |
 | World Bank | `NY.GDP.MKTP.CD` (GDP, current US$) | Creative Commons Attribution 4.0 (CC BY 4.0) unless a dataset is labelled otherwise, plus the World Bank dataset terms: no implied endorsement, no use of the World Bank name or logos; datasets and APIs provided without warranty. | Credit in the form "The World Bank: [dataset name]: [data source]", here World Development Indicators, GDP (current US$). |
+| Open-Meteo | Historical Weather API, hourly ERA5 / ERA5-Land reanalysis at NYC City Hall | Data under Creative Commons Attribution 4.0 (CC BY 4.0): credit the source, link the licence, state changes; Open-Meteo asks for "Weather data by Open-Meteo.com" with a link wherever the data is shown. The free API is for non-commercial use only (Open-Meteo terms); ERA5 itself comes from the Copernicus Climate Change Service. | Credit "Weather data by Open-Meteo.com" with a link to CC BY 4.0 on the Grafana dashboard (text panel) and the report's Weather page (visual title). Changes: variables renamed with units, out-of-range hours dropped, hours aggregated to NYC wall-clock hours in gold. Commercial use needs an Open-Meteo API subscription. |
 | European Central Bank | `EXR` `D.USD.EUR.SP00.A` reference rates | ESCB policy on the reuse of statistics: free reuse, commercial or not, if the source is credited and the statistics and metadata are not modified; third-party data is excluded. | Credit "Source: ECB statistics". Published rates are kept unchanged; the rates silver fills in for weekends and holidays are derived values and are marked `is_published = false`. |
 
 Pages read: [nyc.gov TLC trip record data](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page),
 [NYC.gov terms of use](https://www.nyc.gov/home/terms-of-use.page),
 [OpenAQ terms of use](https://docs.openaq.org/about/terms),
 [World Bank dataset terms](https://www.worldbank.org/ext/en/legal/terms-conditions/datasets),
+[Open-Meteo licence](https://open-meteo.com/en/licence) and [terms](https://open-meteo.com/en/terms) (checked 2026-12-01),
 [ECB reuse policy](https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_quality_framework/html/usage_policy.en.html).
 
 ## Secrets
@@ -46,6 +48,20 @@ Pages read: [nyc.gov TLC trip record data](https://www.nyc.gov/site/tlc/about/tl
 * `nb_ingest_openaq` reads it with `notebookutils.credentials.getSecret(openaq_key_vault_url, openaq_secret_name)`.
   Its `openaq_api_key` parameter is for local debugging only; leave it empty in Fabric.
 * The identity behind the Key Vault connection needs **Key Vault Secrets User** on the vault and nothing more.
+* `external/` jobs read secrets from `external/.env` only (gitignored; `external/.env.example` lists the variables with
+  empty values): `AZURE_CLIENT_SECRET` of the service principal, `PG_PASSWORD` (Neon owner login, used by
+  `weather_exporter`), `PG_GRAFANA_PASSWORD` (login `grafana_reader` with `SELECT` on `nyc_weather_hourly` only, stored
+  by Grafana in the datasource's secure fields) and `GRAFANA_TOKEN` (Grafana service account, Admin, used by
+  `grafana/publish.py`). No password or token
+  is written to the repo, the dashboard JSON or the image (`.dockerignore` excludes `.env`; compose passes it at run
+  time). Move them to Key Vault when the jobs run on Azure.
+* Service principal `sp-fabric-analytics-external`: Entra app (single tenant) with client secret `ExternalDB`
+  (expires 2027-05-30, rotate before). Member of the security group `HELL`, the only group in the tenant setting
+  *Service principals can call Fabric public APIs*. No workspace role; `wh_gold` is shared with it with *Read all data
+  using SQL*, so it can read the gold tables and nothing else. Part B (running notebooks) will need more; grant it then.
+* The scheduled export (`.github/workflows/weather_export.yml`) reads its credentials from GitHub repository secrets.
+  It writes Neon as `weather_writer` (`SELECT`, `INSERT`, `UPDATE` on `nyc_weather_hourly`, `CREATE` on schema
+  `public`, no `DELETE`); the Neon owner login stays in the Neon console and is never stored in GitHub.
 * Connections (HTTP, Web, Lakehouse) are tenant objects bound in Fabric, not secrets in the repo. `parameter.yml`
   holds only connection ids and endpoints per environment.
 
@@ -79,10 +95,11 @@ any rule is dropped (`is_invalid` in `nb_silver_delta_tables`); then one row per
 
 | Notebook | Rules | Deduplication | Extra report fields |
 |---|---|---|---|
-| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `zero_distance_and_amount`, `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per month (`month`) |
+| `nb_silver_taxi_trips` | `invalid_trip_rules`: `missing_timestamp`, `no_nyc_zone` (both zones 264/265), `unrealistic_flex_fare_distance` (flex fare over 100 miles), `stationary_trip`, `unrealistic_speed` (flag `N` or FHV, and over 2.5 miles per minute, a trip with distance and no duration included), `unrealistic_distance` (over 1000 miles), `zero_distance_and_amount`, `no_fare_and_no_pay` (FHV with fare and driver pay both 0 or negative; otherwise an FHV amount at or below 0 becomes null and the trip stays), `voided_payment`, `pickup_outside_file_month`, `dropoff_outside_file_year`, `dropoff_before_pickup` | one row per `TRIP_KEY`; the original trip wins over its refund reversal | one report per file (`taxi_id`, `month`) |
 | `nb_silver_taxi_zones` | `invalid_zone_rules`: `missing_location_id` | one row per `location_id` | `zones_without_boundary` |
 | `nb_silver_ecb_exchange_rates` | `invalid_rate_rules`: `missing_key`, `non_daily_frequency`, `missing_rate`, `non_positive_rate` | latest `ingested_at` per pair and day | `days_carried_forward` |
 | `nb_silver_worldbank_indicators` | `invalid_indicator_rules`: `missing_key`, `non_annual_period`, `missing_value`, `unknown_currency` | latest `ingested_at` per indicator, country and year | - |
+| `nb_silver_weather` | `invalid_weather_rules`: `missing_key`, `humidity_out_of_range` (outside 0-100 %), `negative_precipitation` (precipitation, rain or snowfall), `negative_wind` (speed or gusts), `unknown_weather_code` (missing or not in `WMO_WEATHER_CODES`), `temperature_out_of_range` (outside -40..50 °C) | latest `ingested_at` per point and hour | - |
 | `nb_silver_air_quality` | `invalid_reading_rules` (hourly and daily): `missing_key`, `missing_value`, `negative_value`, `unsupported_parameter_unit` (`SUPPORTED_UNITS`), `unknown_sensor`, `unfinished_period`; `invalid_sensor_rules`: `missing_key`, `missing_location`, `unsupported_parameter_unit`, `outside_taxi_zones` | latest `ingested_at` per sensor and hour, sensor and day, sensor, location | one report per table |
 
 Enforced as well:
@@ -91,7 +108,12 @@ Enforced as well:
   value or an out-of-range integer fails the write instead of being cut. An outdated table schema fails
   `append_missing` with `OutdatedTableError` until `pl_silver_startup` rebuilds it.
 * **Bronze.** Dataflows append only keys not loaded yet; the World Bank dataflow waits for published values
-  (`value` not null).
+  (`value` not null), the Open-Meteo dataflow for hours with a temperature.
+* **Known limit: ERA5 revisions.** Open-Meteo serves the latest days from ERA5T, preliminary values that can be revised
+  later (the data lags about 5 days). `df_open_meteo_nyc` never rewrites a bronze row, so a revision of an hour
+  already loaded is not picked up; `pl_silver_startup` rebuilds from the same bronze rows and does not fix it either.
+  To take revisions, delete the latest weeks from `bronze_open_meteo_hourly` and refresh the dataflow, then rebuild
+  silver and gold weather.
 * **Gold.** Air quality sensor days below `min_percent_complete` (75%, as EPA) are left out of `FactAirQualityDaily`;
   `FactAirQualityHourly` takes settled hours only (`air_quality_settle_hours`). Unknown zones map to `ZoneKey = -1`
   instead of being dropped.
@@ -120,16 +142,20 @@ description and the README *Run order*:
 | Item | Cadence | After |
 |---|---|---|
 | `pl_ingest_taxi` | monthly, late in the month | TLC publication (about two months late) |
+| `pl_ingest_fhvhv` | monthly, late in the month | TLC publication (about two months late) |
 | `df_ecb_exchange_rates` | daily | ECB publication (TARGET business days) |
 | `df_worldbank_indicators` | yearly (or monthly) | World Bank publication |
+| `df_open_meteo_nyc` | daily | Open-Meteo ERA5 (about 5 days late) |
 | `pl_ingest_openaq` | hourly (`lookback_hours = 3`) and daily (`lookback_hours = 48`, `compact_tables = true`) | - |
 | `pl_silver_air_quality` | hourly | `pl_ingest_openaq`; adds days in NYC hour `daily_load_hour` |
-| `pl_silver_taxi_trips` | monthly | `pl_ingest_taxi` |
+| `pl_silver_taxi_trips` | monthly | `pl_ingest_taxi`, `pl_ingest_fhvhv` |
 | `pl_silver_ecb_exchange_rates` | daily | `df_ecb_exchange_rates` |
 | `pl_silver_worldbank_indicators` | yearly (or monthly) | `df_worldbank_indicators` |
+| `pl_silver_weather` | daily | `df_open_meteo_nyc` |
 | `pl_gold_hourly` | hourly | `pl_silver_air_quality` |
-| `pl_gold_daily` | daily | `pl_silver_ecb_exchange_rates` and the daily `pl_silver_air_quality` run |
+| `pl_gold_daily` | daily | `pl_silver_ecb_exchange_rates`, `pl_silver_weather` and the daily `pl_silver_air_quality` run |
 | `pl_gold_monthly` | monthly | `pl_silver_taxi_trips`, `pl_silver_worldbank_indicators` |
 | `pl_silver_startup`, `nb_gold_star_schema` (`rebuild`) | on demand | after rule or schema changes |
+| `external/weather_exporter` (GitHub Actions, `weather_export.yml`) | daily 09:30 UTC | `pl_gold_daily`; re-sends the last 72 hours and every hour after the latest one with taxi trips |
 
 `sm_gold` is Direct Lake: it reads new `wh_gold` rows without a refresh unless automatic updates are turned off.

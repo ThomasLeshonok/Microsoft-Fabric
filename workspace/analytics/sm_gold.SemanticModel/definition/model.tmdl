@@ -16,5 +16,8 @@ ref table FactTaxiDaily
 ref table FactAirQualityDaily
 ref table DimHour
 ref table DimTripEnd
+ref table DimPollutant
 ref table FactTaxiHourly
 ref table FactAirQualityHourly
+ref table DimWeatherCondition
+ref table FactWeatherHourly

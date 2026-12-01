@@ -1,0 +1,39 @@
+name: Weather export
+
+on:
+  schedule:
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weather-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build weather_exporter image
+        run: docker build --file external/weather_exporter/Dockerfile --tag weather_exporter external
+
+      - name: Export new gold weather hours to Neon Postgres
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WH_GOLD_SQL_ENDPOINT: ${{ secrets.WH_GOLD_SQL_ENDPOINT }}
+          PG_HOST: ${{ secrets.PG_HOST }}
+          PG_DATABASE: ${{ secrets.PG_DATABASE }}
+          PG_USER: ${{ secrets.PG_USER }}
+          PG_PASSWORD: ${{ secrets.PG_PASSWORD }}
+        run: >
+          docker run --rm
+          --env AZURE_TENANT_ID --env AZURE_CLIENT_ID --env AZURE_CLIENT_SECRET --env WH_GOLD_SQL_ENDPOINT
+          --env PG_HOST --env PG_DATABASE --env PG_USER --env PG_PASSWORD
+          weather_exporter python -m weather_exporter --once

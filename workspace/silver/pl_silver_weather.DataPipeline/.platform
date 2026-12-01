@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "pl_silver_weather",
+    "description": "Schedule daily after df_open_meteo_nyc. Runs nb_silver_weather with load_mode append_missing: appends only the hours after the latest observed_at_utc in silver_weather_hourly, never overwrites an hour."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "228f7cf2-6831-4e46-9b88-abb2a9399a21"
+  }
+}

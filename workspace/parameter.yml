@@ -8,3 +8,8 @@ find_replace:
       DEV: "$items.Warehouse.wh_gold.$sqlendpoint"
     item_type: "SemanticModel"
     item_name: "sm_gold"
+  - find_value: "e585ad31-608e-4f45-8ac6-02dc76461f88"
+    replace_value:
+      DEV: "e585ad31-608e-4f45-8ac6-02dc76461f88"
+    item_type: "Dataflow"
+    item_name: "df_open_meteo_nyc"

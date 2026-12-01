@@ -11,7 +11,7 @@ from pipeline_loader import (
 
 GOLD_NOTEBOOK = "nb_gold_star_schema"
 HOURLY_TABLES = {"FactAirQualityHourly"}
-DAILY_TABLES = {"DimDate", "DimFX", "FactAirQualityDaily"}
+DAILY_TABLES = {"DimDate", "DimFX", "FactAirQualityDaily", "FactWeatherHourly"}
 MONTHLY_TABLES = {"FactTaxiDaily", "FactTaxiHourly", "DimGDP"}
 GOLD_PIPELINES = {"pl_gold_hourly": HOURLY_TABLES, "pl_gold_daily": DAILY_TABLES, "pl_gold_monthly": MONTHLY_TABLES}
 

@@ -8,7 +8,8 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 
 from dotenv import find_dotenv, load_dotenv
-from fabric_client import Warehouse, credential
+from fabric_client.auth import credential
+from fabric_client.warehouse import Warehouse
 
 from weather_exporter.export import run_once
 from weather_exporter.postgres import PostgresStore, connect

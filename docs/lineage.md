@@ -89,10 +89,16 @@ flowchart LR
         p_weather[Weather]
     end
 
-    subgraph external[external/ in Docker]
+    subgraph external[external/, outside Fabric]
         exporter[weather_exporter]
         postgres[(Neon Postgres<br/>nyc_analytics.nyc_weather_hourly)]
         grafana[Grafana Cloud<br/>NYC weather, taxis and air quality]
+        bot[quality_bot<br/>Azure Function, Telegram webhook]
+    end
+
+    subgraph quality[Data quality]
+        nb_quality[nb_data_quality<br/>on env_data_quality]
+        q_files[/"lh_silver Files/data_quality/run_id/summary.json, report.html"/]
     end
 
     tlc --> pl_taxi --> b_trips
@@ -135,6 +141,13 @@ flowchart LR
 
     FactWeatherHourly & DimWeatherCondition & FactTaxiHourly & FactAirQualityHourly --> exporter
     exporter --> postgres --> grafana
+
+    s_trips & s_hour & s_weather & s_ecb & s_wb --> nb_quality
+    FactTaxiDaily & FactTaxiHourly & FactAirQualityHourly & FactWeatherHourly & DimDate --> nb_quality
+    telegram((Telegram chat)) -- commands --> bot
+    bot -- starts --> nb_quality --> q_files
+    nb_quality -- summary and report --> telegram
+    q_files -- /last --> bot
 ```
 
 ## Gold tables per report page
@@ -154,6 +167,8 @@ Notes:
 * `DimDate`, `DimHour`, `DimTripEnd` and `DimWeatherCondition` are generated in `nb_gold_star_schema`, not read from silver.
 * `external/weather_exporter` reads `wh_gold` from outside Fabric and writes Neon Postgres; Grafana Cloud reads only
   Postgres. Neither appears in the Fabric lineage view.
+* `external/quality_bot` (Azure Function) starts `nb_data_quality` through the Fabric job API; the notebook sends its
+  summary and report to the Telegram chat itself, and `/last` reads `message.txt` and `report.html` from OneLake. The notebook only reads silver and gold; its output is a quality report, not a table.
 * `nb_ingest_openaq` is the backfill path of `pl_ingest_openaq` (`run_backfill = true`); the scheduled runs use
   `df_openaq_nyc`. Both write the same `bronze_openaq_*` tables, and silver keeps the latest `ingested_at` per key.
 * `nb_silver_air_quality` reads `silver_taxi_zones` to place every sensor in a taxi zone, so

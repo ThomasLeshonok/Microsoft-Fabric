@@ -2,7 +2,11 @@ import struct
 from types import SimpleNamespace
 
 import pytest
-from azure.identity import AzureCliCredential, ClientSecretCredential
+from azure.identity import (
+    AzureCliCredential,
+    ClientSecretCredential,
+    ManagedIdentityCredential,
+)
 from fabric_client.auth import credential
 from fabric_client.jobs import FabricJobs, notebook_parameters
 from fabric_client.onelake import lakehouse_file_path
@@ -110,5 +114,26 @@ def test_credential_uses_service_principal_only_when_fully_configured():
     assert isinstance(credential({**service_principal, "AZURE_CLIENT_SECRET": ""}), AzureCliCredential)
 
 
-def test_lakehouse_file_path_is_relative_to_the_lakehouse_item():
-    assert lakehouse_file_path("lh_silver", "/Files/data_quality/run/summary.json") == "lh_silver.Lakehouse/Files/data_quality/run/summary.json"
+def test_lakehouse_file_path_is_relative_to_the_lakehouse_item_id():
+    assert lakehouse_file_path("lakehouse-id", "/Files/data_quality/run/summary.json") == "lakehouse-id/Files/data_quality/run/summary.json"
+
+
+def test_start_notebook_returns_the_job_location_without_waiting():
+    session = FakeSession()
+    sleeps = []
+
+    location = jobs(session, sleeps).start_notebook(NOTEBOOK_ID, {"suites": "fx"})
+
+    assert location == JOB_LOCATION
+    assert (session.gets, sleeps) == ([], [])
+
+
+def test_job_instances_lists_the_item_jobs():
+    session = FakeSession({"value": [{"status": "InProgress"}]})
+
+    assert jobs(session).job_instances(NOTEBOOK_ID) == [{"status": "InProgress"}]
+    assert session.gets == ["https://api.fabric.microsoft.com/v1/workspaces/ws-1/items/nb-1/jobs/instances"]
+
+
+def test_credential_uses_managed_identity_inside_azure():
+    assert isinstance(credential({"IDENTITY_ENDPOINT": "http://localhost:8081/msi/token"}), ManagedIdentityCredential)

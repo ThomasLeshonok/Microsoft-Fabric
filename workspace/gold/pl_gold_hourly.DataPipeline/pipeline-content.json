@@ -21,7 +21,7 @@
               "type": "string"
             },
             "tables": {
-              "value": "FactAirQualityHourly",
+              "value": "FactAirQualityHourly,FactWeatherHourly",
               "type": "string"
             }
           }

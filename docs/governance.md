@@ -58,7 +58,23 @@ Pages read: [nyc.gov TLC trip record data](https://www.nyc.gov/site/tlc/about/tl
 * Service principal `sp-fabric-analytics-external`: Entra app (single tenant) with client secret `ExternalDB`
   (expires 2027-05-30, rotate before). Member of the security group `HELL`, the only group in the tenant setting
   *Service principals can call Fabric public APIs*. No workspace role; `wh_gold` is shared with it with *Read all data
-  using SQL*, so it can read the gold tables and nothing else. Part B (running notebooks) will need more; grant it then.
+  using SQL*, so in Fabric it can read the gold tables and nothing else.
+* `external/quality_bot` runs as an Azure Function with a system-assigned managed identity, no client secret. The
+  identity is in `HELL`, has the workspace role **Contributor** (start `nb_data_quality`, read `lh_silver` files) and
+  **Key Vault Secrets User** on `fabric-project-secrets`. The export principal stays read-only on `wh_gold`.
+* The Telegram bot token is the Key Vault secret `telegram-bot-token`. The function app reads it through a Key Vault
+  reference app setting; `nb_data_quality` reads it with `notebookutils.credentials.getSecret` as the identity that
+  started the run. `external/.env` holds it only to run `register_webhook`. Telegram errors in the notebook and the
+  function never include the request URL, which carries the token. Revoke a leaked token with @BotFather (`/revoke`),
+  update the secret and run `register_webhook` again.
+* Every text the function sends or edits in Telegram, and every error, report and message the notebook writes, goes
+  through `redact`: Fabric ids become `workspaces/(workspace_id)`, `items/(item_id)` and `(id)` anywhere else (OneLake
+  paths, job ids). Errors are redacted before they are shortened, so a cut never leaves part of an id. The bot and the
+  notebook keep the same patterns (`tests/external/test_quality_bot.py` checks it).
+* Telegram bots are public: anyone who finds the bot's name can message it. The function answers 401 to requests
+  without the webhook secret (`TELEGRAM_WEBHOOK_SECRET`, compared in constant time), so only Telegram can call it, and
+  answers only chats listed in `TELEGRAM_ALLOWED_CHAT_IDS` (required, the function fails without it), so a stranger
+  cannot start Fabric jobs or read quality results. Chat ids are not secret but stay out of the repo too.
 * The scheduled export (`.github/workflows/weather_export.yml`) reads its credentials from GitHub repository secrets.
   It writes Neon as `weather_writer` (`SELECT`, `INSERT`, `UPDATE` on `nyc_weather_hourly`, `CREATE` on schema
   `public`, no `DELETE`); the Neon owner login stays in the Neon console and is never stored in GitHub.
@@ -114,6 +130,21 @@ Enforced as well:
   already loaded is not picked up; `pl_silver_startup` rebuilds from the same bronze rows and does not fix it either.
   To take revisions, delete the latest weeks from `bronze_open_meteo_hourly` and refresh the dataflow, then rebuild
   silver and gold weather.
+* **Data quality suites.** `nb_data_quality` checks the tables after the rules above ran, with Great Expectations 1.x in
+  Spark, and reports instead of dropping rows. Started from Telegram (`/quality`, `external/quality_bot`); the notebook sends the result back to the chat.
+
+  | Suite | Batch | Expectations |
+  |---|---|---|
+  | `taxi` | `silver_taxi_trips`, `taxi_months` (default: latest month every taxi type has) | keys and timestamps not null; `fare_amount` and `total_amount` never null for yellow, under 1 % null for FHV; `taxi_id` in Y, H; location ids 1-265; `trip_duration_minutes` 1-240 for 99 %; `fare_amount` 5/50/95 % quantiles and mean in range; FHV `passenger_count` null; per month: rows in `TAXI_MONTH_TRIPS`, KL divergence of `pickup_hour` against `TAXI_REFERENCE_MONTH` below 0.1 |
+  | `air_quality` | `silver_air_quality_hourly` for the last 30 days, `silver_air_quality_daily` in full (2016 on) | per pollutant: no missing hour or day between its first and last one (at least one sensor of that pollutant reported), each run listed under missing periods; keys not null; pollutant in `SUPPORTED_UNITS`; value 0-1000 per pollutant; newest `measured_at_utc` within 6 hours of the run; unique (`sensor_id`, `measured_at_utc`) and (`sensor_id`, `measured_date`) |
+  | `weather` | `silver_weather_hourly`, last 30 days | one row per hour between the first and last hour; unique `observed_at_utc`; humidity 0-100; WMO `weather_code`; mean temperature per month in its NYC seasonal range; under 1 % nulls per variable |
+  | `fx` | `silver_ecb_exchange_rates` | unique (pair, `rate_date`); rate 0.8-1.6; one row per day between the first and last day of each pair |
+  | `worldbank` | `silver_worldbank_indicators` | value above 0; `year` 2016 to the current year; unique (indicator, country, year) |
+  | `gold` | `wh_gold`: taxi facts for `taxi_months`, hourly air quality and weather for the last 30 days | `ZoneKey = -1` under 2 % of `FactTaxiHourly` rows; unique hourly keys; every `DateKey` in `DimDate`; pickups per day (`FactTaxiDaily`) 400k-1.2M |
+
+  Every batch also expects at least one row. The ranges are first guesses; tune them on the first full run, then
+  freeze them. Each run writes `lh_silver/Files/data_quality/<run_id>/summary.json` and `report.html`; nothing deletes
+  them, so remove old runs by hand when the folder grows.
 * **Gold.** Air quality sensor days below `min_percent_complete` (75%, as EPA) are left out of `FactAirQualityDaily`;
   `FactAirQualityHourly` takes settled hours only (`air_quality_settle_hours`). Unknown zones map to `ZoneKey = -1`
   instead of being dropped.
@@ -157,5 +188,6 @@ description and the README *Run order*:
 | `pl_gold_monthly` | monthly | `pl_silver_taxi_trips`, `pl_silver_worldbank_indicators` |
 | `pl_silver_startup`, `nb_gold_star_schema` (`rebuild`) | on demand | after rule or schema changes |
 | `external/weather_exporter` (GitHub Actions, `weather_export.yml`) | daily 09:30 UTC | `pl_gold_daily`; re-sends the last 72 hours and every hour after the latest one with taxi trips |
+| `nb_data_quality` | on demand from Telegram (`/quality`) | gold loads; no schedule |
 
 `sm_gold` is Direct Lake: it reads new `wh_gold` rows without a refresh unless automatic updates are turned off.

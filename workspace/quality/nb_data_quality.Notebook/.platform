@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_data_quality",
+    "description": "Runs Great Expectations suites on silver and gold tables in Spark and writes summary.json and report.html to lh_silver Files/data_quality/<run_id>. Started by the Telegram quality bot."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "343cc2d6-1e1d-45b9-ad09-e931448518e9"
+  }
+}

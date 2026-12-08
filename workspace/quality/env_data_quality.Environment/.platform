@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Environment",
+    "displayName": "env_data_quality",
+    "description": "Spark environment for nb_data_quality: Runtime 1.3 starter pool plus the pinned great_expectations public library. Publishing a library change takes several minutes."
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "9438daf5-983b-42db-a36d-baac3e5d5f63"
+  }
+}

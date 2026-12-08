@@ -587,3 +587,28 @@ are `integer` (`weather_code`, `trips`, `hour_of_day`) or `double precision` col
 | `heat_index_celsius` | double precision | NWS Rothfusz heat index, only above 27 °C | temperature, humidity |
 | `wind_chill_celsius` | double precision | wind chill, only below 10 °C and above 4.8 km/h | temperature, wind speed |
 | `trips_vs_hour_norm` | double precision | `trips` divided by the median `trips` of the same weekday and hour in the previous 8 weeks (at least 4 of them) | `trips` |
+
+## Data quality results (`lh_silver/Files/data_quality/<run_id>/`)
+
+Written by `nb_data_quality`, read by `external/quality_bot` (`/last`). `summary.json` is `QualitySummary` as JSON;
+`report.html` renders the same content, failed suites first, as one self-contained page; `message.txt` is the Telegram
+text (✅/❌ per suite, top 5 failures, top 5 missing periods, at most 4096 characters).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `run_id` | string | folder name, the bot's run id or the run time `yyyyMMddTHHmmssZ` |
+| `run_time` | string | run start, ISO 8601 UTC |
+| `success` | boolean | every suite passed |
+| `suites[].name` | string | `taxi`, `air_quality`, `weather`, `fx`, `worldbank`, `gold` |
+| `suites[].success` | boolean | every expectation of every batch in the suite passed and the suite ran |
+| `suites[].evaluated`, `suites[].failed` | integer | expectations evaluated and failed, over all batches of the suite |
+| `suites[].error` | string or null | `ExceptionType: first line` when the suite could not run (missing table, Warehouse error) |
+| `suites[].failures[].batch` | string | batch name, the table plus its window (`silver_taxi_trips 2026-09`, `FactTaxiDaily pickups per day`) |
+| `suites[].failures[].expectation` | string | Great Expectations type, e.g. `expect_column_values_to_be_between` |
+| `suites[].failures[].column` | string or null | column, or the comma separated columns of a compound check |
+| `suites[].failures[].condition` | string or null | row condition the expectation was limited to, e.g. `pickup_year == 2026 AND pickup_month == 9` |
+| `suites[].failures[].observed` | string | observed value, or the unexpected share with up to 3 examples, or `error: ...`; at most 160 characters |
+| `suites[].gaps[].batch` | string | batch with a gap check: `silver_air_quality_hourly`, `silver_air_quality_daily`, `silver_weather_hourly`, `silver_ecb_exchange_rates` |
+| `suites[].gaps[].series` | string or null | pollutant for air quality (`pm25`), currency pair for fx (`EUR/USD`), null for weather |
+| `suites[].gaps[].first_missing`, `suites[].gaps[].last_missing` | string | first and last missing hour (`yyyy-MM-dd HH:mm`, UTC) or day (`yyyy-MM-dd`) of one run of missing periods between the first and last one present |
+| `suites[].gaps[].missing`, `suites[].gaps[].unit` | integer, string | how many hours or days that run misses, `hour` or `day` |

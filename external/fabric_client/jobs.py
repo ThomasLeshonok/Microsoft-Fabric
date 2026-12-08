@@ -64,13 +64,25 @@ class FabricJobs:
         response.raise_for_status()
         return response.json()
 
-    def run_notebook(self, item_id: str, parameters: dict) -> JobResult:
-        url = f"{FABRIC_API}/workspaces/{self.workspace_id}/items/{item_id}/jobs/instances?jobType=RunNotebook"
+    def _job_instances_url(self, item_id: str) -> str:
+        return f"{FABRIC_API}/workspaces/{self.workspace_id}/items/{item_id}/jobs/instances"
+
+    def start_notebook(self, item_id: str, parameters: dict) -> str:
         body = {"executionData": {"parameters": notebook_parameters(parameters)}}
+        url = f"{self._job_instances_url(item_id)}?jobType=RunNotebook"
         started = self.session.post(url, headers=self._headers(), json=body, timeout=REQUEST_TIMEOUT_SECONDS)
         started.raise_for_status()
+        return started.headers["Location"]
+
+    def run_notebook(self, item_id: str, parameters: dict) -> JobResult:
+        location = self.start_notebook(item_id, parameters)
         status = {}
         while status.get("status") not in JOB_DONE_STATUSES:
             self.sleep(self.poll_seconds)
-            status = self._job_status(started.headers["Location"])
+            status = self._job_status(location)
         return job_result(status)
+
+    def job_instances(self, item_id: str) -> list:
+        response = self.session.get(self._job_instances_url(item_id), headers=self._headers(), timeout=REQUEST_TIMEOUT_SECONDS)
+        response.raise_for_status()
+        return response.json().get("value", [])

@@ -7,7 +7,7 @@ from azure.identity import AzureCliCredential
 from fabric_cicd import FabricWorkspace, publish_all_items
 
 REPOSITORY_DIRECTORY = Path(__file__).resolve().parents[1] / "workspace"
-ITEM_TYPES = ["Lakehouse", "Warehouse", "Notebook", "DataPipeline", "Dataflow", "SemanticModel", "Report"]
+ITEM_TYPES = ["Lakehouse", "Warehouse", "Environment", "Notebook", "DataPipeline", "Dataflow", "SemanticModel", "Report"]
 FABRIC_API = "https://api.fabric.microsoft.com/v1"
 JOB_DONE_STATUSES = {"Completed", "Failed", "Cancelled", "Deduped"}
 

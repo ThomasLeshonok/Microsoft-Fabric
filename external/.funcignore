@@ -1,0 +1,11 @@
+.env
+.env.example
+.dockerignore
+.venv
+docker-compose.yml
+local.settings.json
+**/__pycache__
+grafana/
+weather_exporter/
+quality_bot/register_webhook.py
+snapshot_exporter/

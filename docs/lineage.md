@@ -94,6 +94,9 @@ flowchart LR
         postgres[(Neon Postgres<br/>nyc_analytics.nyc_weather_hourly)]
         grafana[Grafana Cloud<br/>NYC weather, taxis and air quality]
         bot[quality_bot<br/>Azure Function, Telegram webhook]
+        snapshot[snapshot_exporter<br/>GitHub Actions, weekly]
+        dropbox[/Dropbox<br/>Apps/app name/nyc-exports/nyc_daily_insights_*.json/]
+        flow[Power Automate<br/>NYC export notification]
     end
 
     subgraph quality[Data quality]
@@ -142,6 +145,10 @@ flowchart LR
     FactWeatherHourly & DimWeatherCondition & FactTaxiHourly & FactAirQualityHourly --> exporter
     exporter --> postgres --> grafana
 
+    FactTaxiDaily & FactAirQualityDaily & FactWeatherHourly & DimFX & DimZone --> snapshot
+    snapshot --> dropbox --> flow
+    flow --> mail((Email)) & phone((Power Automate mobile app))
+
     s_trips & s_hour & s_weather & s_ecb & s_wb --> nb_quality
     FactTaxiDaily & FactTaxiHourly & FactAirQualityHourly & FactWeatherHourly & DimDate --> nb_quality
     telegram((Telegram chat)) -- commands --> bot
@@ -167,6 +174,8 @@ Notes:
 * `DimDate`, `DimHour`, `DimTripEnd` and `DimWeatherCondition` are generated in `nb_gold_star_schema`, not read from silver.
 * `external/weather_exporter` reads `wh_gold` from outside Fabric and writes Neon Postgres; Grafana Cloud reads only
   Postgres. Neither appears in the Fabric lineage view.
+* `external/snapshot_exporter` reads `wh_gold` the same way and uploads a JSON file to Dropbox; the Power Automate
+  flow on that folder mails the first 5 rows and pushes a phone notification ([power_automate.md](power_automate.md)).
 * `external/quality_bot` (Azure Function) starts `nb_data_quality` through the Fabric job API; the notebook sends its
   summary and report to the Telegram chat itself, and `/last` reads `message.txt` and `report.html` from OneLake. The notebook only reads silver and gold; its output is a quality report, not a table.
 * `nb_ingest_openaq` is the backfill path of `pl_ingest_openaq` (`run_backfill = true`); the scheduled runs use

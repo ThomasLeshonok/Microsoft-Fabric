@@ -1,0 +1,51 @@
+name: Snapshot export
+
+on:
+  schedule:
+    - cron: "0 10 * * 1"
+  workflow_dispatch:
+    inputs:
+      start:
+        description: First day (YYYY-MM-DD), empty for the latest week with taxi data
+        required: false
+      end:
+        description: Last day (YYYY-MM-DD), empty for the latest week with taxi data
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot-export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build snapshot_exporter image
+        run: docker build --file external/snapshot_exporter/Dockerfile --tag snapshot_exporter external
+
+      - name: Upload the daily insights snapshot to Dropbox
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WH_GOLD_SQL_ENDPOINT: ${{ secrets.WH_GOLD_SQL_ENDPOINT }}
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          period=()
+          if [ -n "$START" ] || [ -n "$END" ]; then
+            period=(--start "$START" --end "$END")
+          fi
+          docker run --rm \
+            --env AZURE_TENANT_ID --env AZURE_CLIENT_ID --env AZURE_CLIENT_SECRET \
+            --env WH_GOLD_SQL_ENDPOINT --env DROPBOX_APP_KEY --env DROPBOX_APP_SECRET --env DROPBOX_REFRESH_TOKEN \
+            snapshot_exporter python -m snapshot_exporter "${period[@]}"

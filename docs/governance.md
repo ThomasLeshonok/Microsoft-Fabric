@@ -59,6 +59,13 @@ Pages read: [nyc.gov TLC trip record data](https://www.nyc.gov/site/tlc/about/tl
   (expires 2027-05-30, rotate before). Member of the security group `HELL`, the only group in the tenant setting
   *Service principals can call Fabric public APIs*. No workspace role; `wh_gold` is shared with it with *Read all data
   using SQL*, so in Fabric it can read the gold tables and nothing else.
+* `external/snapshot_exporter` writes Dropbox through its own Dropbox app with *App folder* access and the scopes
+  `files.metadata.read` and `files.content.write`: it sees `/Apps/<app name>/` only, never the rest of the Dropbox,
+  and uploads with `mode: add`, so it cannot overwrite a file. Its app key, app secret and refresh token live in
+  GitHub repository secrets and `external/.env`. The refresh token does not expire; after a leak, disconnect the app
+  (**Dropbox → Settings → Connected apps**) and regenerate the app secret, then run `dropbox_authorize` again.
+* The flow *NYC export notification* mails through the built-in Mail connector (no account, no secret). Admin
+  addresses are a flow variable, not in the repo. See [power_automate.md](power_automate.md).
 * `external/quality_bot` runs as an Azure Function with a system-assigned managed identity, no client secret. The
   identity is in `HELL`, has the workspace role **Contributor** (start `nb_data_quality`, read `lh_silver` files) and
   **Key Vault Secrets User** on `fabric-project-secrets`. The export principal stays read-only on `wh_gold`.
@@ -75,7 +82,8 @@ Pages read: [nyc.gov TLC trip record data](https://www.nyc.gov/site/tlc/about/tl
   without the webhook secret (`TELEGRAM_WEBHOOK_SECRET`, compared in constant time), so only Telegram can call it, and
   answers only chats listed in `TELEGRAM_ALLOWED_CHAT_IDS` (required, the function fails without it), so a stranger
   cannot start Fabric jobs or read quality results. Chat ids are not secret but stay out of the repo too.
-* The scheduled export (`.github/workflows/weather_export.yml`) reads its credentials from GitHub repository secrets.
+* The scheduled exports (`.github/workflows/weather_export.yml`, `snapshot_export.yml`) read their credentials from
+  GitHub repository secrets.
   It writes Neon as `weather_writer` (`SELECT`, `INSERT`, `UPDATE` on `nyc_weather_hourly`, `CREATE` on schema
   `public`, no `DELETE`); the Neon owner login stays in the Neon console and is never stored in GitHub.
 * Connections (HTTP, Web, Lakehouse) are tenant objects bound in Fabric, not secrets in the repo. `parameter.yml`
@@ -188,6 +196,7 @@ description and the README *Run order*:
 | `pl_gold_monthly` | monthly | `pl_silver_taxi_trips`, `pl_silver_worldbank_indicators` |
 | `pl_silver_startup`, `nb_gold_star_schema` (`rebuild`) | on demand | after rule or schema changes |
 | `external/weather_exporter` (GitHub Actions, `weather_export.yml`) | daily 09:30 UTC | `pl_gold_daily`; re-sends the last 72 hours and every hour after the latest one with taxi trips |
+| `external/snapshot_exporter` (GitHub Actions, `snapshot_export.yml`) | Mondays 10:00 UTC | `pl_gold_monthly`; uploads the latest 7 taxi days only when their file is not in Dropbox yet, which starts the Power Automate flow |
 | `nb_data_quality` | on demand from Telegram (`/quality`) | gold loads; no schedule |
 
 `sm_gold` is Direct Lake: it reads new `wh_gold` rows without a refresh unless automatic updates are turned off.

@@ -1,0 +1,9 @@
+<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f1f1f">
+  <h2 style="margin:0 0 8px;color:#a4262c">NYC export notification failed</h2>
+  <p style="margin:0 0 8px">File: <b>@{triggerOutputs()?['headers']?['x-ms-file-name']}</b></p>
+  <p style="margin:0 0 8px">Failed step: @{first(body('Filter_array'))?['name']}</p>
+  <p style="margin:0 0 16px">Error: @{first(body('Filter_array'))?['error']?['message']}</p>
+  <p style="margin:0">
+    <a href="@{variables('ExportFolderUrl')}?preview=@{encodeUriComponent(triggerOutputs()?['headers']?['x-ms-file-name'])}">Open the file in Dropbox</a>
+  </p>
+</div>

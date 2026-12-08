@@ -588,6 +588,26 @@ are `integer` (`weather_code`, `trips`, `hour_of_day`) or `double precision` col
 | `wind_chill_celsius` | double precision | wind chill, only below 10 °C and above 4.8 km/h | temperature, wind speed |
 | `trips_vs_hour_norm` | double precision | `trips` divided by the median `trips` of the same weekday and hour in the previous 8 weeks (at least 4 of them) | `trips` |
 
+## Dropbox export (`nyc-exports/nyc_daily_insights_<start>_<end>.json`)
+
+Written by `external/snapshot_exporter` from `daily_insights.sql` on `wh_gold`, read by the Power Automate flow *NYC
+export notification* ([power_automate.md](power_automate.md)). One object with `dataset` (`nyc_daily_insights`),
+`period.start` and `period.end` (ISO dates, both included), `generated_at` (ISO 8601 UTC, seconds), `row_count` and
+`rows`, one per day that has taxi pickups, oldest first. A measure without gold rows for the day is `null`.
+
+| Field | Type | Meaning | Source |
+|---|---|---|---|
+| `date` | string | day, `YYYY-MM-DD` | `DimDate.Date` |
+| `trips` | integer | taxi pickups, every zone | `FactTaxiDaily.TripCount`, `TripEnd = Pickup` |
+| `revenue_usd` | number | total charged to passengers, US$, 2 decimals | `FactTaxiDaily.TotalAmountUsd`, pickups |
+| `revenue_eur` | number | the same at that day's ECB rate, €, 2 decimals | `FactTaxiDaily.TotalAmountEur`, pickups |
+| `usd_per_eur` | number or null | ECB reference rate, US$ per euro, 4 decimals | `DimFX`, `EUR`/`USD` |
+| `avg_fare_usd` | number | fare (TLC `fare_amount`) per trip, US$, 2 decimals | `FactTaxiDaily.FareAmountUsd` / `TripCount` |
+| `avg_pm25`, `avg_no2` | number or null | daily mean concentration weighted by `SensorCount`, every zone (µg/m³ and ppm) | `FactAirQualityDaily` |
+| `avg_temperature_celsius` | number or null | mean of the 24 hourly temperatures, 1 decimal | `FactWeatherHourly` |
+| `precipitation_millimetres` | number or null | sum over the day, 1 decimal | `FactWeatherHourly` |
+| `busiest_zone` | string or null | zone with the most pickups, Unknown (`ZoneKey = -1`) left out | `DimZone.Zone` |
+
 ## Data quality results (`lh_silver/Files/data_quality/<run_id>/`)
 
 Written by `nb_data_quality`, read by `external/quality_bot` (`/last`). `summary.json` is `QualitySummary` as JSON;

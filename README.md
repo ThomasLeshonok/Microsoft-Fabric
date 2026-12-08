@@ -194,6 +194,8 @@ to `DimDate`. `DimGDP` has no relationship (`DimDate[Year]` is not unique); its 
 * [docs/governance.md](docs/governance.md): classification, licences, secrets, access, retention, quality rules,
   change management and refresh.
 * [docs/openaq_ingestion.md](docs/openaq_ingestion.md): why the OpenAQ fallback exists, and when to switch.
+* [docs/power_automate.md](docs/power_automate.md): Dropbox export and the Power Automate flow that
+  mails and pushes every new export.
 
 ## Using the downloader
 
@@ -333,6 +335,8 @@ Once, after the first sync:
    *External jobs*).
 10. `nb_data_quality` once by hand with no parameters after gold is loaded; tune the range constants of each suite on
     that first full run, then deploy the quality bot function (see *Quality bot (Azure Function)*).
+11. Dropbox app and refresh token, then the flow *NYC export notification*
+    ([docs/power_automate.md](docs/power_automate.md)), then **Actions → Snapshot export → Run workflow** once.
 
 ## External jobs (`external/`)
 
@@ -346,6 +350,7 @@ service. Secrets live only in `external/.env` (gitignored); `external/.env.examp
 | `fabric_client` | shared package copied into each image: `credential()` (service principal from env, else `az login`), `Warehouse.query(sql, params)` on the `wh_gold` SQL endpoint (pyodbc, ODBC Driver 18, Entra access token), `FabricJobs.start_notebook` (returns at once), `run_notebook` (polls until done) and `job_instances`, `read_file` and `list_folders` on OneLake; `credential()` uses the managed identity inside Azure (`IDENTITY_ENDPOINT`) when no service principal is set. The package `__init__` imports nothing, so a job that never queries `wh_gold` needs no ODBC driver. `python -m fabric_client` prints the row count of `dbo.DimDate`. |
 | `weather_exporter` | compose service; every `EXPORT_INTERVAL_MINUTES` reads `enriched_weather.sql` from `wh_gold` (weather and condition, city-wide pickups, sensor-weighted PM2.5, NO2, O3 per hour), enriches it (UTC hour start, temperature and Beaufort wind bands, heat index above 27 °C, wind chill below 10 °C, trips divided by the median of the same weekday and hour over the previous 8 weeks, at least 4 of them) and upserts it into table `nyc_weather_hourly` in Neon Postgres (free plan: 1 GB, no retention limit; the database suspends after 5 idle minutes, so each run opens a new connection). `python -m weather_exporter --once` runs one export. |
 | `quality_bot` | Telegram bot as an Azure Function (Flex Consumption), webhook `POST /api/telegram`: runs only when a message arrives, nothing stays on. `/start` (also `/help` and any unknown command) shows the menu buttons *Last*, *Status*, *Quality all* and *Quality ›*; *Quality ›* turns that message into one button per suite (Weather, Air quality, Taxi, Exchange (fx), World Bank, Gold) and *‹ Back*, and a suite button runs only that suite. `/quality` shows the suite buttons too, `/quality weather` (or `taxi,fx`, `all`) starts `nb_data_quality` with `suites`, `run_id` and `telegram_chat_id` and answers at once; the notebook itself sends ✅/❌ per suite, the top 5 failures, the top 5 missing periods and `report.html` to that chat when it ends (or its error when it raises). `/last` sends the newest `message.txt` and `report.html` from OneLake, `/status` the latest Fabric job (status, start, end, failure reason, so a job that died before the notebook code ran still shows up). A request while a job is `NotStarted` or `InProgress` is refused. Only chats in `TELEGRAM_ALLOWED_CHAT_IDS` get an answer; requests without the webhook secret header get 401. `python -m quality_bot.register_webhook --url ...` points Telegram at the function. |
+| `snapshot_exporter` | one-shot job, run weekly by GitHub Actions: `daily_insights.sql` reads one row per day from `wh_gold` (pickups, revenue in US$ and €, ECB rate, average fare, sensor-weighted PM2.5 and NO2, mean temperature, precipitation, busiest zone) and uploads `nyc_daily_insights_<start>_<end>.json` to `/Apps/<app name>/nyc-exports` in Dropbox through the Dropbox API (app folder access, refresh token, `mode: add`). A period whose file already exists is skipped. `python -m snapshot_exporter.dropbox_authorize` gets the refresh token once. `python -m snapshot_exporter --start 2026-11-01 --end 2026-11-07`; without dates the 7 days ending on the latest `FactTaxiDaily` day. The Power Automate flow on that folder is in [docs/power_automate.md](docs/power_automate.md). |
 | `grafana` | `dashboards/nyc_weather.json` (PostgreSQL datasource on Neon, read-only login `grafana_reader`, variables `condition_group` and `temperature_band`) and `publish.py`, which creates or updates the datasource and the dashboard in Grafana Cloud through its HTTP API. |
 
 | Variable | Used by |
@@ -354,6 +359,7 @@ service. Secrets live only in `external/.env` (gitignored); `external/.env.examp
 | `FABRIC_WORKSPACE_ID`, `WH_GOLD_SQL_ENDPOINT` | `fabric_client` (`ProjectX`, `wh_gold` connection string) |
 | `PG_HOST`, `PG_DATABASE` (`nyc_analytics`), `PG_USER`, `PG_PASSWORD` | `weather_exporter`: Neon endpoint host and the owner login (creates and writes the table) |
 | `PG_GRAFANA_USER` (`grafana_reader`), `PG_GRAFANA_PASSWORD` | `grafana/publish.py`: read-only login stored in the Grafana datasource |
+| `DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET`, `DROPBOX_REFRESH_TOKEN` | `snapshot_exporter`: Dropbox app (App Console, *App folder* access, `files.metadata.read`, `files.content.write`) and its offline refresh token from `dropbox_authorize` |
 | `EXPORT_INTERVAL_MINUTES`, `EXPORT_OVERLAP_HOURS` | `weather_exporter` loop (60) and hours re-sent before the watermark (72) |
 | `GRAFANA_URL`, `GRAFANA_TOKEN` | `grafana/publish.py`: stack URL and a service account token (`glsa_...`, role Admin: Editor cannot create datasources); a Grafana Cloud access policy token (`glc_...`) is refused |
 | `TELEGRAM_BOT_TOKEN` | `quality_bot`: token from @BotFather; a Key Vault reference in the function app, in `.env` only for `register_webhook` |
@@ -366,6 +372,7 @@ service. Secrets live only in `external/.env` (gitignored); `external/.env.examp
 cd external
 python -m fabric_client
 python -m weather_exporter --once
+python -m snapshot_exporter
 python -m grafana.publish
 docker compose up -d --build
 ```
@@ -458,6 +465,11 @@ disables them after 60 days without repository activity.
 The service principal reaches `wh_gold` only: it is in the security group `HELL`, the only group allowed by the tenant
 setting *Service principals can call Fabric public APIs*, has no workspace role, and `wh_gold` is shared with it with
 *Read all data using SQL* (**wh_gold → Share**, or **Manage permissions → Add user**).
+
+`.github/workflows/snapshot_export.yml` builds the `snapshot_exporter` image and runs it on Mondays at 10:00 UTC and on
+demand (**Actions → Snapshot export → Run workflow**, optional `start` and `end`). Taxi data arrives monthly, so most
+weekly runs find the latest week already in Dropbox and upload nothing. It uses the same secrets for Fabric plus
+`DROPBOX_APP_KEY`, `DROPBOX_APP_SECRET` and `DROPBOX_REFRESH_TOKEN` ([docs/power_automate.md](docs/power_automate.md)).
 
 ## Local tests
 

@@ -1,0 +1,15 @@
+<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#1f1f1f">
+  <h2 style="margin:0 0 8px;color:#1f4e79">NYC daily insights</h2>
+  <p style="margin:0 0 16px">
+    Period: <b>@{body('Parse_JSON')?['period']?['start']} – @{body('Parse_JSON')?['period']?['end']}</b><br>
+    Days in file: @{body('Parse_JSON')?['row_count']}, first 5 below<br>
+    Generated: @{body('Parse_JSON')?['generated_at']}
+  </p>
+  @{outputs('Styled_table')}
+  <p style="margin:16px 0 0">
+    <a href="@{variables('ExportFolderUrl')}?preview=@{encodeUriComponent(triggerOutputs()?['headers']?['x-ms-file-name'])}">Open @{triggerOutputs()?['headers']?['x-ms-file-name']} in Dropbox</a>
+  </p>
+  <p style="margin:16px 0 0;font-size:12px;color:#6b6b6b">
+    Taxi: NYC TLC trip records. Air quality: OpenAQ. Weather: Open-Meteo (CC BY 4.0). Exchange rates: ECB.
+  </p>
+</div>

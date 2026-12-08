@@ -1,0 +1,50 @@
+{
+  "dataset": "nyc_daily_insights",
+  "period": {
+    "start": "2026-09-24",
+    "end": "2026-09-26"
+  },
+  "generated_at": "2026-12-01T08:00:00Z",
+  "row_count": 3,
+  "rows": [
+    {
+      "date": "2026-09-24",
+      "trips": 401233,
+      "revenue_usd": 9512044.18,
+      "revenue_eur": 8441655.21,
+      "usd_per_eur": 1.1268,
+      "avg_fare_usd": 18.37,
+      "avg_pm25": 6.84,
+      "avg_no2": 0.0171,
+      "avg_temperature_celsius": 20.6,
+      "precipitation_millimetres": 0.0,
+      "busiest_zone": "Upper East Side South"
+    },
+    {
+      "date": "2026-09-25",
+      "trips": 433871,
+      "revenue_usd": 10388410.62,
+      "revenue_eur": 9219393.96,
+      "usd_per_eur": 1.1268,
+      "avg_fare_usd": 18.52,
+      "avg_pm25": 7.95,
+      "avg_no2": 0.0192,
+      "avg_temperature_celsius": 19.8,
+      "precipitation_millimetres": 4.3,
+      "busiest_zone": "Midtown Center"
+    },
+    {
+      "date": "2026-09-26",
+      "trips": 452119,
+      "revenue_usd": 10794022.35,
+      "revenue_eur": 9579359.92,
+      "usd_per_eur": 1.1268,
+      "avg_fare_usd": 18.61,
+      "avg_pm25": null,
+      "avg_no2": 0.0164,
+      "avg_temperature_celsius": 17.2,
+      "precipitation_millimetres": 11.7,
+      "busiest_zone": "JFK Airport"
+    }
+  ]
+}

@@ -21,7 +21,7 @@
               "type": "string"
             },
             "tables": {
-              "value": "DimDate,DimFX,FactAirQualityDaily,FactWeatherHourly",
+              "value": "DimDate,DimFX,FactAirQualityDaily",
               "type": "string"
             }
           }
